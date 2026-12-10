@@ -6,6 +6,7 @@ import {
   Lock,
   Play,
   Search,
+  Signpost,
   Sparkles,
   Truck,
   Users,
@@ -20,6 +21,7 @@ import {
   getRider,
   PARTS,
   RIDERS,
+  ROUTE_META,
   SCARE_MECHANICS,
 } from '../game/catalog';
 import {
@@ -33,7 +35,7 @@ import {
 import { MonsterArtwork } from './MonsterArtwork';
 
 type GarageTab = 'riders' | 'bikes' | 'parts' | 'scares' | 'cosmetics';
-type RiderFilter = 'all' | 'unlocked' | 'free' | 'pool1' | 'pool2';
+type RiderFilter = 'all' | 'unlocked' | 'free' | 'pool1' | 'pool2' | 'boss';
 
 interface GarageModalProps {
   save: PlayerSave;
@@ -81,12 +83,18 @@ export function GarageModal({
       if (riderFilter === 'free' && r.collection !== 'free') return false;
       if (riderFilter === 'pool1' && r.collection !== 'pool1') return false;
       if (riderFilter === 'pool2' && r.collection !== 'pool2') return false;
+      if (riderFilter === 'boss' && !r.bossExclusive) return false;
       if (!q) return true;
+      const routeInfo = r.exclusiveRoute ? ROUTE_META[r.exclusiveRoute] : null;
       return (
         r.name.toLowerCase().includes(q) ||
         r.origin.toLowerCase().includes(q) ||
         r.poolNumber.toLowerCase().includes(q) ||
-        r.signatureName.toLowerCase().includes(q)
+        r.signatureName.toLowerCase().includes(q) ||
+        (routeInfo
+          ? routeInfo.zoneName.toLowerCase().includes(q) ||
+            routeInfo.roadName.toLowerCase().includes(q)
+          : false)
       );
     });
   }, [riderFilter, search, save.unlockedRiders]);
@@ -365,14 +373,22 @@ export function GarageModal({
                     <span>{inspectedRider.poolNumber}</span>
                     <span
                       style={{
-                        color: inspectedUnlocked ? '#8cff2e' : '#ff7a29',
+                        color: inspectedUnlocked
+                          ? '#8cff2e'
+                          : inspectedRider.bossExclusive
+                            ? '#ff2a54'
+                            : '#ff7a29',
                       }}
                     >
                       {inspectedUnlocked
                         ? inspectedRescued
-                          ? 'Rescued'
+                          ? inspectedRider.bossExclusive
+                            ? 'Caught'
+                            : 'Rescued'
                           : 'Unlocked'
-                        : 'Captive'}
+                        : inspectedRider.bossExclusive
+                          ? 'Boss Chase'
+                          : 'Captive'}
                     </span>
                   </div>
                 </div>
@@ -436,11 +452,36 @@ export function GarageModal({
                       >
                         {inspectedEquipped ? 'Currently Riding' : 'Equip Rider'}
                       </button>
+                    ) : inspectedRider.bossExclusive ? (
+                      <div className="flex flex-wrap items-center gap-2.5 w-full justify-between bg-[#240a11] border border-[#ff2a54]/70 px-3 py-2">
+                        <div className="flex items-center gap-2 text-xs text-[#ffd6dc]">
+                          <Flame className="w-4 h-4 text-[#ff2a54] shrink-0" />
+                          <span>
+                            Appears ahead during random{' '}
+                            <strong className="text-[#ff5c77]">Highway Boss Chases</strong> —
+                            keep up and catch it to unlock!
+                          </span>
+                        </div>
+                      </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2.5 w-full justify-between">
                         <div className="flex items-center gap-1.5 text-xs text-[#ffd166]">
                           <Truck className="w-4 h-4 shrink-0" />
-                          <span>Break out of Highway Captive Truck for free</span>
+                          {inspectedRider.exclusiveRoute ? (
+                            <span>
+                              Hunt on{' '}
+                              <strong
+                                style={{
+                                  color: ROUTE_META[inspectedRider.exclusiveRoute].color,
+                                }}
+                              >
+                                {ROUTE_META[inspectedRider.exclusiveRoute].zoneName}
+                              </strong>{' '}
+                              ({ROUTE_META[inspectedRider.exclusiveRoute].roadName}) Captive Trucks
+                            </span>
+                          ) : (
+                            <span>Break out of Highway Captive Truck for free</span>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -479,11 +520,12 @@ export function GarageModal({
                 <div className="flex items-center gap-1 flex-wrap">
                   {(
                     [
-                      ['all', 'All 51'],
+                      ['all', `All (${RIDERS.length})`],
                       ['unlocked', `Unlocked (${save.unlockedRiders.length})`],
                       ['free', 'Starter Pack'],
                       ['pool1', '#1–24'],
                       ['pool2', '#25–48'],
+                      ['boss', 'Boss'],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -542,8 +584,30 @@ export function GarageModal({
                         ) : null}
                       </div>
                       <div className="text-[10px] font-mono text-[#8b94a7] truncate">
-                        {r.poolNumber} · {unlocked ? 'Playable' : `${r.cost} Dread`}
+                        {r.poolNumber} ·{' '}
+                        {unlocked
+                          ? 'Playable'
+                          : r.bossExclusive
+                            ? 'Catch to Unlock'
+                            : `${r.cost} Dread`}
                       </div>
+                      {r.bossExclusive && (
+                        <div className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide text-[#ff2a54] truncate">
+                          <Flame className="w-3 h-3 shrink-0" />
+                          <span className="truncate">Boss Chase</span>
+                        </div>
+                      )}
+                      {r.exclusiveRoute && (
+                        <div
+                          className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide truncate"
+                          style={{ color: ROUTE_META[r.exclusiveRoute].color }}
+                        >
+                          <Signpost className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {ROUTE_META[r.exclusiveRoute].zoneName}
+                          </span>
+                        </div>
+                      )}
                     </button>
                   );
                 })}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { soundEngine, type SpatialSirenSource } from './audio';
+import { gamepadManager, type GamepadFrameState } from './gamepad';
 import {
   computeLoadoutStats,
   getBike,
@@ -10,25 +11,41 @@ import {
   SCARE_MECHANICS,
 } from './catalog';
 import {
+  applyBiomeToWorld,
+  BIOME_ORDER,
+  BossDemonEntity,
+  buildBossDemonMesh,
   buildCaptiveTruckMesh,
   buildHighwayWorld,
   buildHumanVehicleMesh,
+  buildOffRampMesh,
   CaptiveTruck,
+  disposeBossDemon,
+  disposeOffRamp,
+  HIGHWAY_BIOMES,
+  HighwayOffRamp,
   HighwayVehicle,
   HighwayWorld,
   HumanVehicleKind,
   LANE_XS,
   ROAD_HALF_WIDTH,
 } from './highwayWorld';
+import { getExactMonsterStandeeTexture } from './cutoutTextures';
 import { BikeRig, buildMotorcycleRig } from './models/bikeBuilder';
 import { buildMonsterFromRiderDef, buildMonsterRig, MonsterRig } from './models/monsterBuilder';
 import {
+  BossChaseHudInfo,
   CaptiveHudInfo,
   ComputedStats,
+  DREAD_SPEND_COSTS,
+  DreadSpendId,
   FloatingCallout,
   GameScreen,
+  HighwayBiomeId,
   HudSnapshot,
+  OffRampHudInfo,
   PlayerSave,
+  RiderDef,
   RiderId,
   RunSummaryData,
   ScareMechanicId,
@@ -41,6 +58,8 @@ const _v1 = new THREE.Vector3();
 const _camGoal = new THREE.Vector3();
 const _camLookGoal = new THREE.Vector3();
 const _camLookCurr = new THREE.Vector3();
+const _camForward = new THREE.Vector3();
+const _leapTarget = new THREE.Vector3();
 const CALLOUT_DURATION = 1.0;
 const CALLOUT_MAX_QUEUE = 6;
 const HIJACK_RANGE_AHEAD = 26;
@@ -91,13 +110,32 @@ interface ThrownDriverFX {
   sparkAccum: number;
 }
 
+interface FreedMonsterLeapFX {
+  group: THREE.Group;
+  cardMesh: THREE.Mesh;
+  cardMat: THREE.MeshBasicMaterial;
+  auraMesh: THREE.Mesh;
+  auraMat: THREE.MeshBasicMaterial;
+  startPos: THREE.Vector3;
+  age: number;
+  duration: number;
+  accentColor: string;
+  screenFlashFired: boolean;
+  sparkAccum: number;
+}
+
 export type TouchControlId = 'left' | 'right' | 'throttle' | 'brake';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onRunComplete: (summary: RunSummaryData) => void;
   onMonsterRescued: (riderId: RiderId) => void;
+  onSpendDread?: (amount: number) => void;
   onPauseRequest: () => void;
+  onToggleDock?: () => void;
+  onRadioNext?: () => void;
+  onRadioToggle?: () => void;
+  onGamepadMenu?: (gp: GamepadFrameState) => void;
 }
 
 const HUMAN_CAR_COLORS = [0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x06b6d4];
@@ -119,6 +157,7 @@ export class CryptidGame3DEngine {
   private bikeRig!: BikeRig;
   private monsterRig!: MonsterRig;
   private hijackBustRig!: MonsterRig;
+  private builtVisualKey = '';
   private stolenVehicleGroup: THREE.Group | null = null;
   private stolenPoliceStrobes: {
     l?: THREE.Mesh;
@@ -164,6 +203,19 @@ export class CryptidGame3DEngine {
   private runElapsed = 0;
   private captiveTruck: CaptiveTruck | null = null;
   private captiveSpawnTimer = 10; // First Captive Truck appears quickly!
+  private bossDemon: BossDemonEntity | null = null;
+  private bossSpawnTimer = 22;
+  private freedMonsterLeaps: FreedMonsterLeapFX[] = [];
+
+  // Dynamic Highway Biomes & Random Off-Ramps
+  private currentBiome: HighwayBiomeId = 'haunted_pines';
+  private prevBiome: HighwayBiomeId | null = null;
+  private offRamp: HighwayOffRamp | null = null;
+  private offRampSpawnTimer = 13.5;
+  private biomeTransitionFlash = 0;
+  private biomeTransitionColor = '#ff7a29';
+  private offRampBankTimer = 0;
+  private offRampBankSide: -1 | 1 = 1;
 
   // Run telemetry
   private hp = 4;
@@ -181,10 +233,16 @@ export class CryptidGame3DEngine {
   private combo = 0;
   private bestCombo = 0;
   private comboTimer = 0;
+  private nearMissStreak = 0;
+  private bestNearMissStreak = 0;
   private maxMph = 0;
   private nitroFrac = 0.55;
   private nitroActive = false;
   private nitroTimer = 0;
+  private crashShieldActive = false;
+  private speedBurstTimer = 0;
+  private readonly speedBurstDuration = 3.2;
+  private playerShieldMesh: THREE.Mesh | null = null;
   private darknessTimer = 0;
   private spotlightExposure = 0;
   private inSpotlightWarning = false;
@@ -209,6 +267,10 @@ export class CryptidGame3DEngine {
   private shockwaves: ShockWaveFX[] = [];
   private sparks: SparkParticle[] = [];
   private neonTrailTimer = 0;
+  private hemiLight!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
+  private rimOrangeLight!: THREE.DirectionalLight;
+  private rimLimeLight!: THREE.DirectionalLight;
   private headlightPointLight!: THREE.PointLight;
   private underglowPointLight!: THREE.PointLight;
   private emberPoints!: THREE.Points;
@@ -296,31 +358,31 @@ export class CryptidGame3DEngine {
     _camLookCurr.set(-0.7, 1.5, -2.0);
 
     // 5. Dramatic Graphic-Novel Lighting: Moon Key + Indigo Fill + Orange/Lime Dual Rims
-    const hemi = new THREE.HemisphereLight(0x9eaee8, 0x261530, 1.15);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x9eaee8, 0x261530, 1.15);
+    this.scene.add(this.hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffd29e, 1.85);
-    keyLight.position.set(-22, 36, 18);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.left = -28;
-    keyLight.shadow.camera.right = 28;
-    keyLight.shadow.camera.top = 35;
-    keyLight.shadow.camera.bottom = -35;
-    keyLight.shadow.camera.near = 4;
-    keyLight.shadow.camera.far = 110;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
-    this.scene.add(keyLight);
+    this.keyLight = new THREE.DirectionalLight(0xffd29e, 1.85);
+    this.keyLight.position.set(-22, 36, 18);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.width = 1024;
+    this.keyLight.shadow.mapSize.height = 1024;
+    this.keyLight.shadow.camera.left = -28;
+    this.keyLight.shadow.camera.right = 28;
+    this.keyLight.shadow.camera.top = 35;
+    this.keyLight.shadow.camera.bottom = -35;
+    this.keyLight.shadow.camera.near = 4;
+    this.keyLight.shadow.camera.far = 110;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
 
-    const rimOrange = new THREE.DirectionalLight(0xff5a1f, 1.15);
-    rimOrange.position.set(22, 12, -24);
-    this.scene.add(rimOrange);
+    this.rimOrangeLight = new THREE.DirectionalLight(0xff5a1f, 1.15);
+    this.rimOrangeLight.position.set(22, 12, -24);
+    this.scene.add(this.rimOrangeLight);
 
-    const rimLime = new THREE.DirectionalLight(0x8cff2e, 0.55);
-    rimLime.position.set(-18, 8, -16);
-    this.scene.add(rimLime);
+    this.rimLimeLight = new THREE.DirectionalLight(0x8cff2e, 0.55);
+    this.rimLimeLight.position.set(-18, 8, -16);
+    this.scene.add(this.rimLimeLight);
 
     // Dynamic Player Headlight & Chassis Underglow Lights (illuminate wet asphalt!)
     this.headlightPointLight = new THREE.PointLight(0xffdfa0, 8, 26, 1.6);
@@ -410,6 +472,23 @@ export class CryptidGame3DEngine {
         maxAge: 0.75,
       });
     }
+
+    // Translucent cyan 1-hit Crash Shield aura dome around the player vehicle
+    const shieldGeo = new THREE.SphereGeometry(2.35, 20, 14);
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.24,
+      wireframe: false,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    shieldMesh.scale.set(0.85, 0.78, 1.35);
+    shieldMesh.visible = false;
+    this.scene.add(shieldMesh);
+    this.playerShieldMesh = shieldMesh;
   }
 
   private initAtmosphereParticles(): void {
@@ -473,18 +552,33 @@ export class CryptidGame3DEngine {
       posAttr.needsUpdate = true;
     }
 
+    const boosting = this.nitroActive || this.speedBurstTimer > 0;
     const showStreaks = this.screen === 'PLAYING' && speed > 26;
-    const streakOpacity = this.nitroActive ? 0.62 : 0.24;
+    const streakOpacity = boosting ? 0.65 : 0.24;
     for (const s of this.speedStreaks) {
       s.visible = showStreaks;
       if (!showStreaks) continue;
       s.position.z += speed * 2.1 * dt;
-      s.scale.z = this.nitroActive ? 2.1 : 1.0;
+      s.scale.z = boosting ? 2.25 : 1.0;
       (s.material as THREE.MeshBasicMaterial).opacity = streakOpacity;
       if (s.position.z > 20) {
         s.position.z = -110 - Math.random() * 45;
         s.position.x = (Math.random() < 0.5 ? -1 : 1) * (5.5 + Math.random() * 12);
         s.position.y = 0.7 + Math.random() * 6.8;
+      }
+    }
+
+    // Update 3D Crash Shield aura dome
+    if (this.playerShieldMesh) {
+      const showShield = this.screen === 'PLAYING' && this.crashShieldActive;
+      this.playerShieldMesh.visible = showShield;
+      if (showShield) {
+        const pulse = 1 + Math.sin(this.elapsed * 7.5) * 0.055;
+        this.playerShieldMesh.position.set(this.playerX, 1.35, 0);
+        this.playerShieldMesh.rotation.y += dt * 1.4;
+        this.playerShieldMesh.scale.set(0.86 * pulse, 0.78 * pulse, 1.36 * pulse);
+        (this.playerShieldMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.19 + Math.sin(this.elapsed * 9) * 0.06;
       }
     }
 
@@ -495,31 +589,28 @@ export class CryptidGame3DEngine {
     this.headlightPointLight.intensity = this.controlMode === 'on_foot' ? 2.5 : 10;
     this.underglowPointLight.position.set(px, 0.65, 0);
     this.underglowPointLight.color.set(
-      this.controlMode === 'stolen_bike'
+      this.crashShieldActive
         ? '#38bdf8'
-        : this.controlMode.startsWith('stolen_')
-          ? '#8cff2e'
-          : rider.accentColor,
+        : this.controlMode === 'stolen_bike'
+          ? '#38bdf8'
+          : this.controlMode.startsWith('stolen_')
+            ? '#8cff2e'
+            : rider.accentColor,
     );
-    this.underglowPointLight.intensity = this.nitroActive ? 12 : 7.5;
+    this.underglowPointLight.intensity = boosting ? 12.5 : 7.5;
+  }
+
+  private getVisualBuildKey(eq: PlayerSave['equipped']): string {
+    return `${eq.rider}|${eq.bike}|${eq.parts.exhaust}|${eq.parts.wheels}|${eq.parts.headlight}|${eq.parts.nitro}|${eq.cosmetics.join(',')}`;
   }
 
   public syncSave(newSave: PlayerSave): void {
-    const prevEq = this.save.equipped;
     this.save = newSave;
     this.stats = computeLoadoutStats(newSave.equipped);
     this.selectedScare = newSave.equipped.activeScare;
 
-    const visualChanged =
-      prevEq.rider !== newSave.equipped.rider ||
-      prevEq.bike !== newSave.equipped.bike ||
-      prevEq.parts.exhaust !== newSave.equipped.parts.exhaust ||
-      prevEq.parts.wheels !== newSave.equipped.parts.wheels ||
-      prevEq.parts.headlight !== newSave.equipped.parts.headlight ||
-      prevEq.parts.nitro !== newSave.equipped.parts.nitro ||
-      prevEq.cosmetics.join(',') !== newSave.equipped.cosmetics.join(',');
-
-    if (visualChanged) {
+    const nextKey = this.getVisualBuildKey(newSave.equipped);
+    if (nextKey !== this.builtVisualKey) {
       this.rebuildPlayerMeshes();
     }
   }
@@ -554,6 +645,10 @@ export class CryptidGame3DEngine {
   public startNewRun(): void {
     this.clearTouchInputs();
     this.stats = computeLoadoutStats(this.save.equipped);
+    const nextKey = this.getVisualBuildKey(this.save.equipped);
+    if (nextKey !== this.builtVisualKey) {
+      this.rebuildPlayerMeshes();
+    }
     this.playerX = 2.2;
     this.playerVx = 0;
     this.playerSpeed = this.stats.topSpeed * 0.72;
@@ -582,10 +677,15 @@ export class CryptidGame3DEngine {
     this.combo = 0;
     this.bestCombo = 0;
     this.comboTimer = 0;
+    this.nearMissStreak = 0;
+    this.bestNearMissStreak = 0;
     this.maxMph = 0;
     this.nitroFrac = 0.6;
     this.nitroActive = false;
     this.nitroTimer = 0;
+    this.crashShieldActive = false;
+    this.speedBurstTimer = 0;
+    if (this.playerShieldMesh) this.playerShieldMesh.visible = false;
     this.darknessTimer = 0;
     this.spotlightExposure = 0;
     this.inSpotlightWarning = false;
@@ -608,6 +708,15 @@ export class CryptidGame3DEngine {
       this.trafficRoot.remove(this.captiveTruck.group);
       this.captiveTruck = null;
     }
+    this.clearBossDemon();
+    this.bossSpawnTimer = 22 + Math.random() * 8;
+    this.clearFreedMonsterLeaps();
+    this.clearOffRamp();
+    this.prevBiome = null;
+    this.applySceneBiome('haunted_pines');
+    this.offRampSpawnTimer = 12.5; // First random off-ramp appears quickly so you can try switching roads!
+    this.biomeTransitionFlash = 0;
+    this.offRampBankTimer = 0;
     this.vehicleSpawnTimer = 0.25;
     this.policeSpawnTimer = 0.9;
     this.wantedHeat = 0;
@@ -637,10 +746,60 @@ export class CryptidGame3DEngine {
     this.finishRun(false);
   }
 
+  public spendDreadOn(action: DreadSpendId): boolean {
+    if (this.screen !== 'PLAYING') return false;
+    const cost = DREAD_SPEND_COSTS[action];
+    const available = this.save.dread + this.dreadThisRun;
+    if (available < cost) return false;
+
+    if (action === 'crash_shield' && this.crashShieldActive) return false;
+    if (action === 'speed_burst' && this.speedBurstTimer > 0.25) return false;
+    if (action === 'cage_break' && (!this.captiveTruck || this.captiveTruck.freed)) {
+      return false;
+    }
+
+    // Deduct from saved Dread Bank first, then from current run Dread if needed
+    const fromSaved = Math.min(this.save.dread, cost);
+    const fromRun = cost - fromSaved;
+    if (fromSaved > 0) {
+      this.save = {
+        ...this.save,
+        dread: Math.max(0, this.save.dread - fromSaved),
+      };
+      this.callbacks.onSpendDread?.(fromSaved);
+    }
+    if (fromRun > 0) {
+      this.dreadThisRun = Math.max(0, this.dreadThisRun - fromRun);
+    }
+
+    if (action === 'crash_shield') {
+      this.crashShieldActive = true;
+      soundEngine.playGarageClick();
+      gamepadManager.rumble(0.3, 0.5, 110);
+      this.spawnShockwave(new THREE.Vector3(this.playerX, 1.1, 0), 5.5, '#38BDF8', false, 0.42);
+      this.pushCallout('CRASH SHIELD ARMED', `BLOCKS NEXT HIT · -${cost} DREAD`, '#38BDF8', 50, 34);
+      this.setToast('Crash Shield armed! Your next highway crash will be blocked.', 2.6);
+    } else if (action === 'speed_burst') {
+      this.speedBurstTimer = this.speedBurstDuration;
+      this.wheelieTimer = Math.max(this.wheelieTimer, 0.55);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.45);
+      soundEngine.playNitro();
+      gamepadManager.rumble(0.6, 0.85, 220);
+      this.spawnShockwave(new THREE.Vector3(this.playerX, 0.9, 1.2), 6.5, '#FFD166', false, 0.4);
+      this.pushCallout('OVERDRIVE BURST!', `HIGH-SPEED RAM · -${cost} DREAD`, '#FFD166', 50, 34);
+    } else if (action === 'cage_break' && this.captiveTruck && !this.captiveTruck.freed) {
+      this.damageCaptiveTruck(this.captiveTruck.hp, `DREAD BREAK! (-${cost})`);
+    }
+
+    this.emitHud();
+    return true;
+  }
+
   private rebuildPlayerMeshes(): void {
     while (this.actorRoot.children.length > 0) {
       this.actorRoot.remove(this.actorRoot.children[0]);
     }
+    this.builtVisualKey = this.getVisualBuildKey(this.save.equipped);
     this.bikeRig = buildMotorcycleRig(this.save.equipped);
     this.monsterRig = buildMonsterRig(this.save.equipped);
     this.hijackBustRig = buildMonsterFromRiderDef(
@@ -723,6 +882,27 @@ export class CryptidGame3DEngine {
     this.triggerScareMechanic(id);
   }
 
+  public cycleScare(dir: -1 | 1): void {
+    if (this.screen !== 'PLAYING') return;
+    const unlocked = SCARE_MECHANICS.filter(
+      (m) => (this.save.scareLevels[m.id] ?? 0) > 0,
+    );
+    if (unlocked.length === 0) return;
+    if (unlocked.length === 1) {
+      this.selectedScare = unlocked[0].id;
+      this.triggerScareMechanic(this.selectedScare);
+      return;
+    }
+    const idx = Math.max(
+      0,
+      unlocked.findIndex((m) => m.id === this.selectedScare),
+    );
+    const next = unlocked[(idx + dir + unlocked.length) % unlocked.length];
+    this.selectedScare = next.id;
+    soundEngine.playGarageClick();
+    this.emitHud();
+  }
+
   public triggerPrimaryScare(): void {
     if (this.screen !== 'PLAYING') return;
     this.triggerScareMechanic(this.selectedScare);
@@ -737,6 +917,7 @@ export class CryptidGame3DEngine {
     this.signatureCooldown = rider.signatureCooldown * this.stats.scareCooldownMult * darkCd;
 
     soundEngine.playScare('signature', this.controlMode === 'on_foot');
+    gamepadManager.rumble(0.85, 0.65, 240);
     _v1.set(this.playerX, 0.3, 0);
     const radius = (22 + this.stats.scareRadiusBonus) * this.stats.scareRadiusMult;
 
@@ -886,10 +1067,13 @@ export class CryptidGame3DEngine {
     // Move player cleanly onto the stolen vehicle's lane & remove AI vehicle
     this.playerX = target.x;
     this.hijackedCount++;
+    gamepadManager.rumble(0.7, 0.85, 190);
     const comboMult = this.advanceCombo(1);
     const baseHijackBonus = target.kind === 'police' ? 150 : 90;
     const bonus = Math.round(
-      baseHijackBonus * this.stats.dreadMultiplier * (1 + Math.min(1.5, (comboMult - 1) * 0.5)),
+      baseHijackBonus *
+        this.getEffectiveDreadMult() *
+        (1 + Math.min(1.5, (comboMult - 1) * 0.5)),
     );
     this.dreadThisRun += bonus;
     this.nitroFrac = Math.min(1, this.nitroFrac + 0.25);
@@ -984,6 +1168,7 @@ export class CryptidGame3DEngine {
     this.nitroActive = true;
     this.nitroTimer = this.stats.nitroDuration * this.nitroFrac;
     soundEngine.playNitro();
+    gamepadManager.rumble(0.45, 0.75, 220);
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
     this.pushCallout(
       this.controlMode === 'on_foot' ? 'CRYPTID SPRINT!' : 'NITRO OVERDRIVE!',
@@ -1012,6 +1197,7 @@ export class CryptidGame3DEngine {
     const mult = def.dreadMultiplier * (1 + (level - 1) * 0.22);
 
     soundEngine.playScare(id, this.controlMode === 'on_foot');
+    gamepadManager.rumble(0.3, 0.45, 110);
 
     if (id === 'highbeam_loom') {
       if (this.controlMode === 'on_foot') this.loomTimer = 0.72;
@@ -1109,7 +1295,7 @@ export class CryptidGame3DEngine {
           if (v.shieldRing) v.shieldRing.visible = false;
           if (v.spotlightCone) v.spotlightCone.visible = false;
           this.advanceCombo(1);
-          const shieldBonus = Math.round(20 * this.stats.dreadMultiplier);
+          const shieldBonus = Math.round(20 * this.getEffectiveDreadMult());
           this.dreadThisRun += shieldBonus;
           this.pushCallout('PATROL SHIELD BROKEN!', `SKEPTIC EXPOSED · +${shieldBonus}`, '#FACC15', 52, 34);
         } else {
@@ -1129,7 +1315,7 @@ export class CryptidGame3DEngine {
         wrecksTriggered++;
       } else {
         const comboMult = this.advanceCombo(1);
-        const rattleDread = Math.round(28 * dreadMult * this.stats.dreadMultiplier * comboMult);
+        const rattleDread = Math.round(28 * dreadMult * this.getEffectiveDreadMult() * comboMult);
         this.dreadThisRun += rattleDread;
         scaredDrivers++;
         scaredDread += rattleDread;
@@ -1176,7 +1362,7 @@ export class CryptidGame3DEngine {
 
     const comboMult = this.advanceCombo(1);
     const bonus = Math.round(
-      45 * ambushMult * this.stats.propDreadMultiplier * this.stats.dreadMultiplier * comboMult,
+      45 * ambushMult * this.stats.propDreadMultiplier * this.getEffectiveDreadMult() * comboMult,
     );
     this.dreadThisRun += bonus;
     _v1.set(prop.x, 1.2, prop.z);
@@ -1202,12 +1388,20 @@ export class CryptidGame3DEngine {
           this.wreckVehicle(v, 1.5 * this.stats.propDreadMultiplier);
         } else {
           const chainComboMult = this.advanceCombo(1);
-          const chainRattleDread = Math.round(24 * this.stats.dreadMultiplier * chainComboMult);
+          const chainRattleDread = Math.round(24 * this.getEffectiveDreadMult() * chainComboMult);
           this.dreadThisRun += chainRattleDread;
           this.nitroFrac = Math.min(1, this.nitroFrac + 0.05);
         }
       }
     }
+  }
+
+  private getNearMissMultiplier(): number {
+    return Number((1 + Math.min(2.0, this.nearMissStreak * 0.15)).toFixed(2));
+  }
+
+  private getEffectiveDreadMult(): number {
+    return this.stats.dreadMultiplier * this.getNearMissMultiplier();
   }
 
   private wreckVehicle(v: HighwayVehicle, bonusMult: number): void {
@@ -1222,7 +1416,7 @@ export class CryptidGame3DEngine {
 
     this.wreckedCount++;
     const comboMult = this.advanceCombo(1);
-    const earned = Math.round(v.baseDread * bonusMult * this.stats.dreadMultiplier * comboMult);
+    const earned = Math.round(v.baseDread * bonusMult * this.getEffectiveDreadMult() * comboMult);
     this.dreadThisRun += earned;
     this.nitroFrac = Math.min(1, this.nitroFrac + 0.16);
 
@@ -1232,6 +1426,7 @@ export class CryptidGame3DEngine {
     this.spawnSparkBurst(_v1, '#FFD166', 10);
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.45);
     soundEngine.playWreckExplosion(this.combo);
+    gamepadManager.rumble(0.6, 0.5, 170);
 
     this.pushCallout(
       v.isPolice ? `COP WRECKED! +${earned}` : `WRECKED! +${earned}`,
@@ -1264,17 +1459,20 @@ export class CryptidGame3DEngine {
     this.hitstopTimer = 0.04;
 
     if (truck.hp <= 0) {
-      // CAPTIVE RESCUED!!
+      // CAPTIVE RESCUED!! Shatter cage bars & launch monster straight toward the screen!
       truck.freed = true;
+      truck.cageBroken = true;
       truck.freedTimer = 2.6;
-      truck.cageBars.visible = false;
+      truck.captiveSilhouette.visible = false;
       truck.hijackRing.visible = false;
+
+      this.spawnFreedMonsterLeap(truck.rider, truck.x, 2.86, truck.z + 0.35);
 
       const rescuedId = truck.rider.id;
       if (!this.rescuedThisRun.includes(rescuedId)) {
         this.rescuedThisRun.push(rescuedId);
       }
-      const rescueDread = Math.round(250 * this.stats.dreadMultiplier);
+      const rescueDread = Math.round(250 * this.getEffectiveDreadMult());
       this.dreadThisRun += rescueDread;
       this.hp = Math.min(this.maxHp, this.hp + 1); // Bonus repair on rescue!
       this.nitroFrac = 1.0;
@@ -1283,6 +1481,7 @@ export class CryptidGame3DEngine {
       this.spawnSparkBurst(_v1, truck.rider.accentColor, 26);
       this.spawnSparkBurst(_v1, '#8CFF2E', 18);
       soundEngine.playRescueFanfare();
+      gamepadManager.rumble(0.85, 0.9, 250);
 
       this.pushCallout(
         `${truck.rider.name.toUpperCase()} RESCUED!`,
@@ -1295,7 +1494,7 @@ export class CryptidGame3DEngine {
       this.callbacks.onMonsterRescued(rescuedId);
       this.addWantedHeat(32, 'PRISON BREAK — ALL UNITS!');
     } else {
-      const lockBonus = Math.round(25 * this.stats.dreadMultiplier);
+      const lockBonus = Math.round(25 * this.getEffectiveDreadMult());
       this.dreadThisRun += lockBonus;
       soundEngine.playHit(false);
       this.pushCallout(
@@ -1521,15 +1720,25 @@ export class CryptidGame3DEngine {
   }
 
   private spawnCaptiveTruck(): void {
-    // Pick a locked coloring-book monster not yet unlocked or rescued this run!
-    const locked = RIDERS.filter(
+    // Pick a locked cryptid eligible for the current highway route (route-exclusives ONLY spawn on their own route, boss-exclusives never spawn in trucks!)
+    const eligible = RIDERS.filter(
       (r) =>
+        !r.bossExclusive &&
         !this.save.unlockedRiders.includes(r.id) &&
-        !this.rescuedThisRun.includes(r.id),
+        !this.rescuedThisRun.includes(r.id) &&
+        (!r.exclusiveRoute || r.exclusiveRoute === this.currentBiome),
     );
-    if (locked.length === 0) return;
+    if (eligible.length === 0) return;
 
-    const captive = locked[Math.floor(Math.random() * locked.length)];
+    const routeExclusives = eligible.filter(
+      (r) => r.exclusiveRoute === this.currentBiome,
+    );
+    const pool =
+      routeExclusives.length > 0 && Math.random() < 0.65
+        ? routeExclusives
+        : eligible;
+
+    const captive = pool[Math.floor(Math.random() * pool.length)];
     const truck = buildCaptiveTruckMesh(captive);
     truck.x = Math.random() < 0.5 ? -2.2 : 2.2;
     truck.z = -125;
@@ -1538,14 +1747,22 @@ export class CryptidGame3DEngine {
     this.trafficRoot.add(truck.group);
     this.captiveTruck = truck;
 
+    const routeInfo = captive.exclusiveRoute
+      ? HIGHWAY_BIOMES[captive.exclusiveRoute]
+      : null;
+
     this.setToast(
-      `CAPTIVE TRUCK AHEAD! Free ${captive.name} (${captive.poolNumber}) with Scares or Leap On [F]!`,
+      routeInfo
+        ? `${routeInfo.zoneName.toUpperCase()} EXCLUSIVE! Free ${captive.name} (${captive.poolNumber}) from the Captive Truck!`
+        : `CAPTIVE TRUCK AHEAD! Free ${captive.name} (${captive.poolNumber}) with Scares or Leap On [F]!`,
       4.5,
     );
     this.pushCallout(
       `CAPTIVE: ${captive.name.toUpperCase()}`,
-      'BREAK THE CAGE TO UNLOCK!',
-      '#8CFF2E',
+      routeInfo
+        ? `${routeInfo.zoneName.toUpperCase()} EXCLUSIVE · BREAK CAGE!`
+        : 'BREAK THE CAGE TO UNLOCK!',
+      routeInfo ? routeInfo.accentHex : '#8CFF2E',
       50,
       26,
     );
@@ -1553,6 +1770,22 @@ export class CryptidGame3DEngine {
 
   private takeDamage(baseAmount: number, reason: string): void {
     if (this.invulnTimer > 0) return;
+
+    // Dread Bank Crash Shield absorbs 1 full crash with zero HP loss & preserves streaks!
+    if (this.crashShieldActive) {
+      this.crashShieldActive = false;
+      this.invulnTimer = 0.95;
+      this.shakeIntensity = 0.45;
+      this.hitstopTimer = 0.035;
+      soundEngine.playHit(false);
+      gamepadManager.rumble(0.45, 0.7, 160);
+      this.spawnShockwave(new THREE.Vector3(this.playerX, 1.2, 0), 7.5, '#38BDF8', false, 0.45);
+      this.spawnSparkBurst(new THREE.Vector3(this.playerX, 1.2, 0), '#38BDF8', 22);
+      this.pushCallout('SHIELD BLOCKED CRASH!', `${reason} ABSORBED`, '#38BDF8', 50, 34);
+      this.emitHud();
+      return;
+    }
+
     const bike = getBike(this.save.equipped.bike);
     const modeMult =
       this.controlMode === 'on_foot'
@@ -1567,16 +1800,23 @@ export class CryptidGame3DEngine {
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnTimer = 0.95;
     this.damageFlash = 1.0;
+    const hadNearMiss = this.nearMissStreak > 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.nearMissStreak = 0;
     this.shakeIntensity = 0.85;
     this.hitstopTimer = 0.055;
     soundEngine.playHit(this.controlMode === 'on_foot');
+    gamepadManager.rumble(0.95, 0.75, 260);
     this.spawnShockwave(new THREE.Vector3(this.playerX, 0.95, 0), 3.6, '#FF2A54', false, 0.34);
 
     this.pushCallout(
       `-${dmg} INTEGRITY`,
-      this.controlMode === 'on_foot' ? `${reason} · VULNERABLE ON FOOT!` : reason,
+      this.controlMode === 'on_foot'
+        ? `${reason} · VULNERABLE ON FOOT!`
+        : hadNearMiss
+          ? `${reason} · STREAK RESET!`
+          : reason,
       '#FF2A54',
       50,
       36,
@@ -1602,6 +1842,7 @@ export class CryptidGame3DEngine {
       propsTriggered: this.propsTriggered,
       rescuedRiders: [...this.rescuedThisRun],
       bestCombo: this.bestCombo,
+      bestNearMissStreak: this.bestNearMissStreak,
       maxMph: this.maxMph,
       distanceMiles: Number((this.distanceMeters / 1609).toFixed(2)),
       endedByDefeat,
@@ -1621,22 +1862,37 @@ export class CryptidGame3DEngine {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsed += dt;
 
+    // Poll PlayStation / Xbox / standard Gamepad once per frame (never double-fires across screens)
+    const gp = gamepadManager.poll();
+
     if (this.screen === 'PLAYING') {
       if (this.damageFlash > 0) {
         this.damageFlash = Math.max(0, this.damageFlash - dt * 2.8);
       }
+      if (this.biomeTransitionFlash > 0) {
+        this.biomeTransitionFlash = Math.max(0, this.biomeTransitionFlash - dt * 1.65);
+      }
+      if (this.offRampBankTimer > 0) {
+        this.offRampBankTimer = Math.max(0, this.offRampBankTimer - dt);
+      }
       if (this.hitstopTimer > 0) {
         this.hitstopTimer -= dt;
       } else {
-        this.stepGameplay(dt);
+        this.stepGameplay(dt, gp);
       }
       this.stepVfx(dt);
       this.stepAtmosphere(dt, this.playerSpeed);
       this.updateChaseCamera(dt);
-    } else if (this.screen === 'TITLE' || this.screen === 'GARAGE') {
-      this.stepShowcase(dt);
-      this.stepAtmosphere(dt, 14);
-      this.stepVfx(dt);
+      this.stepFreedMonsterLeaps(dt);
+    } else {
+      if (gp.connected) {
+        this.callbacks.onGamepadMenu?.(gp);
+      }
+      if (this.screen === 'TITLE' || this.screen === 'GARAGE') {
+        this.stepShowcase(dt);
+        this.stepAtmosphere(dt, 14);
+        this.stepVfx(dt);
+      }
     }
 
     this.justPressed.clear();
@@ -1760,7 +2016,9 @@ export class CryptidGame3DEngine {
         prop.activeTimer = 0;
         prop.effectMesh.visible = false;
         if (prop.lampBulb) {
-          (prop.lampBulb.material as THREE.MeshBasicMaterial).color.setHex(0xffd27d);
+          (prop.lampBulb.material as THREE.MeshBasicMaterial).color.setHex(
+            HIGHWAY_BIOMES[this.currentBiome].lampBulb,
+          );
         }
       }
       prop.group.position.z = prop.z;
@@ -1776,23 +2034,38 @@ export class CryptidGame3DEngine {
     }
   }
 
-  private stepGameplay(dt: number): void {
-    // Edge-triggered actions
-    if (this.justPressed.has('Escape') || this.justPressed.has('KeyP')) {
+  private stepGameplay(dt: number, gp: GamepadFrameState): void {
+    // Edge-triggered actions (Keyboard + PlayStation/Standard Gamepad)
+    if (this.justPressed.has('Escape') || this.justPressed.has('KeyP') || gp.justPressed.pause) {
       this.callbacks.onPauseRequest();
       return;
     }
-    if (this.justPressed.has('KeyF')) this.triggerLeapOrHijack();
-    if (this.justPressed.has('Space')) this.triggerPrimaryScare();
-    if (this.justPressed.has('KeyQ')) this.triggerSignaturePower();
-    if (this.justPressed.has('ShiftLeft') || this.justPressed.has('ShiftRight')) {
+    if (this.justPressed.has('KeyF') || gp.justPressed.hijack) this.triggerLeapOrHijack();
+    if (this.justPressed.has('Space') || gp.justPressed.scare) this.triggerPrimaryScare();
+    if (this.justPressed.has('KeyQ') || gp.justPressed.signature) this.triggerSignaturePower();
+    if (
+      this.justPressed.has('ShiftLeft') ||
+      this.justPressed.has('ShiftRight') ||
+      gp.justPressed.nitro
+    ) {
       this.triggerNitro();
     }
+    if (gp.justPressed.prevScare) this.cycleScare(-1);
+    if (gp.justPressed.nextScare) this.cycleScare(1);
+    if (gp.justPressed.radioNext) this.callbacks.onRadioNext?.();
+    if (gp.justPressed.radioToggle) this.callbacks.onRadioToggle?.();
+    if (gp.justPressed.toggleDock) this.callbacks.onToggleDock?.();
+
     if (this.justPressed.has('Digit1')) this.selectAndTriggerScare('thunder_rev');
     if (this.justPressed.has('Digit2')) this.selectAndTriggerScare('highbeam_loom');
     if (this.justPressed.has('Digit3')) this.selectAndTriggerScare('prop_havoc');
     if (this.justPressed.has('Digit4')) this.selectAndTriggerScare('banshee_wail');
     if (this.justPressed.has('Digit5')) this.selectAndTriggerScare('hellfire_scorch');
+
+    // Dread Bank spending hotkeys (Z = Crash Shield, X = Speed Burst, C = Free Cage Break)
+    if (this.justPressed.has('KeyZ')) this.spendDreadOn('crash_shield');
+    if (this.justPressed.has('KeyX')) this.spendDreadOn('speed_burst');
+    if (this.justPressed.has('KeyC')) this.spendDreadOn('cage_break');
 
     // Timers
     this.runElapsed += dt;
@@ -1802,6 +2075,7 @@ export class CryptidGame3DEngine {
     if (this.leapAnimTimer > 0) this.leapAnimTimer = Math.max(0, this.leapAnimTimer - dt);
     if (this.hijackThrowTimer > 0) this.hijackThrowTimer = Math.max(0, this.hijackThrowTimer - dt);
     if (this.darknessTimer > 0) this.darknessTimer = Math.max(0, this.darknessTimer - dt);
+    if (this.speedBurstTimer > 0) this.speedBurstTimer = Math.max(0, this.speedBurstTimer - dt);
     if (this.statusToastTimer > 0) {
       this.statusToastTimer -= dt;
       if (this.statusToastTimer <= 0) this.statusToast = null;
@@ -1830,13 +2104,13 @@ export class CryptidGame3DEngine {
       }
     }
 
-    // Inputs (Keyboard + On-Screen Touch Pads + 3D Canvas Drag-to-Steer)
+    // Inputs (Keyboard + On-Screen Touch Pads + 3D Canvas Drag-to-Steer + PlayStation/Gamepad)
     const kbThrottle =
       (this.held.has('KeyW') || this.held.has('ArrowUp') ? 1 : 0) -
       (this.held.has('KeyS') || this.held.has('ArrowDown') ? 1 : 0);
     const touchThrottle =
       (this.touchHeld.throttle ? 1 : 0) - (this.touchHeld.brake ? 1 : 0);
-    const throttle = THREE.MathUtils.clamp(kbThrottle + touchThrottle, -1, 1);
+    const throttle = THREE.MathUtils.clamp(kbThrottle + touchThrottle + gp.throttle, -1, 1);
 
     const kbSteer =
       (this.held.has('KeyD') || this.held.has('ArrowRight') ? 1 : 0) -
@@ -1844,7 +2118,7 @@ export class CryptidGame3DEngine {
     const touchBtnSteer =
       (this.touchHeld.right ? 1 : 0) - (this.touchHeld.left ? 1 : 0);
 
-    let steer = THREE.MathUtils.clamp(kbSteer + touchBtnSteer, -1, 1);
+    let steer = THREE.MathUtils.clamp(kbSteer + touchBtnSteer + gp.steer, -1, 1);
     if (steer === 0 && this.dragSteerActive) {
       steer = THREE.MathUtils.clamp((this.dragTargetX - this.playerX) * 0.9, -1, 1);
     }
@@ -1873,11 +2147,15 @@ export class CryptidGame3DEngine {
       modeSteer = 17.5;
     }
 
+    const speedBurstActive = this.speedBurstTimer > 0;
     const maxSpd =
-      (modeTop + (this.nitroActive ? this.stats.nitroSpeedBonus : 0)) * darkBoost;
+      (modeTop +
+        (this.nitroActive ? this.stats.nitroSpeedBonus : 0) +
+        (speedBurstActive ? 26 : 0)) *
+      darkBoost;
     const minCruise = this.controlMode === 'on_foot' ? 14 : maxSpd * 0.48;
     const targetSpeed =
-      this.nitroActive
+      this.nitroActive || speedBurstActive
         ? maxSpd
         : throttle > 0
           ? maxSpd
@@ -1930,11 +2208,15 @@ export class CryptidGame3DEngine {
       this.bikeRig.frontWheel.rotation.x += wheelSpin;
       for (const rw of this.bikeRig.rearWheels) rw.rotation.x += wheelSpin;
 
-      const showFlame = this.nitroActive || throttle > 0;
+      const showFlame = this.nitroActive || speedBurstActive || throttle > 0;
       for (const f of this.bikeRig.exhaustFlames) {
         f.visible = showFlame;
         if (showFlame) {
-          f.scale.set(1, (this.nitroActive ? 1.9 : 0.9) + Math.sin(this.elapsed * 45) * 0.25, 1);
+          f.scale.set(
+            1,
+            (this.nitroActive || speedBurstActive ? 2.0 : 0.9) + Math.sin(this.elapsed * 45) * 0.25,
+            1,
+          );
         }
       }
       const hlMat = this.bikeRig.headlightCone.material as THREE.MeshBasicMaterial;
@@ -1998,8 +2280,10 @@ export class CryptidGame3DEngine {
       throttle,
     );
 
-    // Step Highway Traffic & Captive Containment Truck
+    // Step Highway Traffic, Captive Containment Truck, Boss Demon Chase & Random Off-Ramps
     this.stepTrafficAndCaptive(dt);
+    this.stepBossChase(dt);
+    this.stepOffRamps(dt);
 
     // Advance only the active front announcement in the FIFO queue (~1s each)
     if (this.callouts.length > 0) {
@@ -2277,8 +2561,8 @@ export class CryptidGame3DEngine {
       const hitL = v.kind === 'bike' ? 2.2 : v.kind === 'van' ? 3.8 : 3.5;
       const zOverlap = Math.max(prevZ, v.z) >= -hitL && Math.min(prevZ, v.z) <= hitL;
       if (dx < hitW && zOverlap && this.leapAnimTimer <= 0.05) {
-        if (this.nitroActive && this.controlMode !== 'on_foot' && !v.isPolice) {
-          // Active Nitro boost plows straight through civilian vehicles into a wreck!
+        if ((this.nitroActive || this.speedBurstTimer > 0) && this.controlMode !== 'on_foot' && !v.isPolice) {
+          // Active Nitro or Dread Speed Burst plows straight through civilian vehicles into a wreck!
           this.wreckVehicle(v, 1.25);
         } else {
           this.takeDamage(
@@ -2299,6 +2583,41 @@ export class CryptidGame3DEngine {
             v.ramTimer = Math.max(1.8, 3.6 - this.wantedStars * 0.4);
           }
         }
+      } else if (
+        !v.nearMissed &&
+        !v.wrecking &&
+        prevZ < 0 &&
+        v.z >= 0 &&
+        dx >= hitW &&
+        dx <= hitW + 2.45 &&
+        this.playerSpeed >= 18
+      ) {
+        // Near-Miss! Player threaded cleanly past traffic without crashing!
+        v.nearMissed = true;
+        this.nearMissStreak++;
+        if (this.nearMissStreak > this.bestNearMissStreak) {
+          this.bestNearMissStreak = this.nearMissStreak;
+        }
+        const nmMult = this.getNearMissMultiplier();
+        const nmBonus = Math.round(15 * this.getEffectiveDreadMult());
+        this.dreadThisRun += nmBonus;
+        this.nitroFrac = Math.min(1, this.nitroFrac + 0.05);
+        const streakColor =
+          this.nearMissStreak >= 10
+            ? '#FFD166'
+            : this.nearMissStreak >= 5
+              ? '#8CFF2E'
+              : '#38BDF8';
+        _v1.set(this.playerX + (v.x >= this.playerX ? 1.0 : -1.0), 1.0, 0);
+        this.spawnSparkBurst(_v1, streakColor, 7);
+        soundEngine.playGarageClick();
+        this.pushCallout(
+          `NEAR MISS ${this.nearMissStreak}×`,
+          `×${nmMult.toFixed(2)} DREAD MULT · +${nmBonus}`,
+          streakColor,
+          50,
+          40,
+        );
       }
 
       // Despawn cleanly once behind camera or far beyond horizon (give pursuing cops extra rear margin!)
@@ -2363,9 +2682,24 @@ export class CryptidGame3DEngine {
       } else {
         truckSpeed = 12;
         truck.freedTimer -= dt;
-        // Rescued monster leaps upward & cheers!
-        truck.captiveSilhouette.position.y += dt * 5.2;
-        truck.captiveSilhouette.rotation.y += dt * 8;
+        // Shattered steel cage bars & padlock blast outward off the back of the truck!
+        if (truck.cageBroken) {
+          for (let bi = 0; bi < truck.cageBarPieces.length; bi++) {
+            const piece = truck.cageBarPieces[bi];
+            const vel = truck.cageBarVels[bi];
+            const rot = truck.cageBarRots[bi];
+            vel.y -= 18 * dt;
+            piece.position.x += vel.x * dt;
+            piece.position.y += vel.y * dt;
+            piece.position.z += vel.z * dt;
+            piece.rotation.x += rot.x * dt;
+            piece.rotation.y += rot.y * dt;
+            piece.rotation.z += rot.z * dt;
+          }
+          if (truck.freedTimer < 1.5) {
+            truck.cageBars.visible = false;
+          }
+        }
       }
 
       const prevTruckZ = truck.z;
@@ -2415,18 +2749,46 @@ export class CryptidGame3DEngine {
   }
 
   private animateMonsterDetails(dt: number, speedNorm: number): void {
-    if (!this.monsterRig) return;
-    for (let i = 0; i < this.monsterRig.wings.length; i++) {
-      const side = i === 0 ? -1 : 1;
-      this.monsterRig.wings[i].rotation.y =
-        side * (0.28 + Math.sin(this.elapsed * (6 + speedNorm * 9)) * 0.25);
+    const animateParts = (
+      wings: THREE.Group[],
+      cape: THREE.Object3D | null,
+      tails: THREE.Object3D[],
+    ) => {
+      for (let i = 0; i < wings.length; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const phase = Math.floor(i / 2) * 0.7;
+        wings[i].rotation.y =
+          side * (0.28 + Math.sin(this.elapsed * (6 + speedNorm * 9) + phase) * 0.25);
+      }
+      if (cape) {
+        cape.rotation.x =
+          0.32 + speedNorm * 0.55 + Math.sin(this.elapsed * (10 + speedNorm * 6)) * 0.14;
+      }
+      for (let i = 0; i < tails.length; i++) {
+        const phase = i * 0.65;
+        tails[i].rotation.z =
+          Math.sin(this.elapsed * (4.5 + speedNorm * 5) + phase) * (0.12 + speedNorm * 0.12);
+      }
+    };
+
+    if (this.bikeRig) {
+      animateParts(this.bikeRig.wings, this.bikeRig.cape, this.bikeRig.tails);
+      if (this.bikeRig.spinRing) {
+        this.bikeRig.spinRing.rotation.x += dt * (4 + speedNorm * 14);
+      }
     }
-    if (this.monsterRig.cape) {
-      this.monsterRig.cape.rotation.x =
-        0.4 + speedNorm * 0.7 + Math.sin(this.elapsed * 14) * 0.14;
+    if (this.monsterRig) {
+      animateParts(this.monsterRig.wings, this.monsterRig.cape, this.monsterRig.tails);
+      if (this.monsterRig.eyeballOrbit) {
+        this.monsterRig.eyeballOrbit.rotation.y += dt * 2.4;
+      }
     }
-    if (this.monsterRig.eyeballOrbit) {
-      this.monsterRig.eyeballOrbit.rotation.y += dt * 2.4;
+    if (this.hijackBustRig) {
+      animateParts(
+        this.hijackBustRig.wings,
+        this.hijackBustRig.cape,
+        this.hijackBustRig.tails,
+      );
     }
   }
 
@@ -2586,16 +2948,182 @@ export class CryptidGame3DEngine {
     return tex;
   }
 
+  private spawnFreedMonsterLeap(rider: RiderDef, startX: number, startY: number, startZ: number): void {
+    const { texture, aspect } = getExactMonsterStandeeTexture(rider, 'captive');
+    const cardH = 2.45;
+    const cardW = cardH * aspect;
+
+    const group = new THREE.Group();
+    const startPos = new THREE.Vector3(startX, startY, startZ);
+    group.position.copy(startPos);
+
+    // Supernatural radiant burst aura behind the leaping monster
+    const auraGeo = new THREE.RingGeometry(cardW * 0.45, cardW * 0.88, 28);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(rider.accentColor),
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    auraMesh.position.z = -0.06;
+    auraMesh.renderOrder = 19;
+    group.add(auraMesh);
+
+    const cardGeo = new THREE.PlaneGeometry(cardW, cardH);
+    const cardMat = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const cardMesh = new THREE.Mesh(cardGeo, cardMat);
+    cardMesh.renderOrder = 20;
+    group.add(cardMesh);
+
+    this.scene.add(group);
+    this.freedMonsterLeaps.push({
+      group,
+      cardMesh,
+      cardMat,
+      auraMesh,
+      auraMat,
+      startPos,
+      age: 0,
+      duration: 1.48,
+      accentColor: rider.accentColor,
+      screenFlashFired: false,
+      sparkAccum: 0,
+    });
+  }
+
+  private clearFreedMonsterLeaps(): void {
+    for (const fx of this.freedMonsterLeaps) {
+      this.scene.remove(fx.group);
+      fx.cardMesh.geometry.dispose();
+      fx.cardMat.dispose();
+      fx.auraMesh.geometry.dispose();
+      fx.auraMat.dispose();
+    }
+    this.freedMonsterLeaps = [];
+  }
+
+  private stepFreedMonsterLeaps(dt: number): void {
+    if (this.freedMonsterLeaps.length === 0) return;
+
+    this.camera.getWorldDirection(_camForward);
+
+    for (let i = this.freedMonsterLeaps.length - 1; i >= 0; i--) {
+      const fx = this.freedMonsterLeaps[i];
+      fx.age += dt;
+
+      const phase1End = 0.56; // Explosive jump out of truck straight toward screen
+      const phase2End = 1.04; // Dramatic hero lunge right in front of the screen
+
+      if (fx.age < phase1End) {
+        const t = fx.age / phase1End;
+        const easeOut = 1 - Math.pow(1 - t, 2.4);
+
+        // Live screen-front anchor 2.65m straight ahead of the camera lens
+        _leapTarget
+          .copy(this.camera.position)
+          .addScaledVector(_camForward, 2.65);
+        _leapTarget.y -= 0.12;
+
+        fx.group.position.lerpVectors(fx.startPos, _leapTarget, easeOut);
+        // Dramatic high jump arc out of the truck cage toward the camera!
+        fx.group.position.y += Math.sin(t * Math.PI) * 1.95;
+
+        const scale = THREE.MathUtils.lerp(0.95, 1.24, easeOut);
+        fx.group.scale.setScalar(scale);
+
+        // Once clear of the truck, draw over highway/player so it never clips into the bike!
+        if (t > 0.32 && fx.cardMat.depthTest) {
+          fx.cardMat.depthTest = false;
+          fx.auraMat.depthTest = false;
+        }
+
+        fx.group.quaternion.copy(this.camera.quaternion);
+        fx.group.rotateZ(Math.sin(t * Math.PI * 3) * 0.14);
+        fx.auraMesh.rotation.z += dt * 4.5;
+        fx.auraMat.opacity = 0.72 + Math.sin(t * Math.PI * 4) * 0.2;
+
+        fx.sparkAccum += dt;
+        if (fx.sparkAccum >= 0.045) {
+          fx.sparkAccum = 0;
+          this.spawnSparkBurst(fx.group.position, fx.accentColor, 3);
+        }
+      } else if (fx.age < phase2End) {
+        const u = (fx.age - phase1End) / (phase2End - phase1End);
+
+        if (!fx.screenFlashFired) {
+          fx.screenFlashFired = true;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.42);
+          gamepadManager.rumble(0.55, 0.75, 160);
+          this.spawnSparkBurst(fx.group.position, '#8CFF2E', 14);
+        }
+
+        // Creep closer to the lens with a triumphant roaring hover!
+        const depth = THREE.MathUtils.lerp(2.65, 1.88, u);
+        _leapTarget
+          .copy(this.camera.position)
+          .addScaledVector(_camForward, depth);
+        _leapTarget.y -= 0.08 - Math.sin(u * Math.PI) * 0.14;
+        fx.group.position.copy(_leapTarget);
+
+        const pulse = Math.sin(u * Math.PI * 6) * 0.045;
+        fx.group.scale.setScalar(THREE.MathUtils.lerp(1.24, 1.52, u) + pulse);
+
+        fx.group.quaternion.copy(this.camera.quaternion);
+        fx.group.rotateZ(Math.sin(u * Math.PI * 5) * 0.075);
+        fx.auraMesh.rotation.z += dt * 7.5;
+        fx.auraMat.opacity = 0.85;
+      } else if (fx.age < fx.duration) {
+        const v = (fx.age - phase2End) / (fx.duration - phase2End);
+        const easeIn = v * v;
+
+        // Final surge past the screen before vanishing!
+        const depth = THREE.MathUtils.lerp(1.88, 0.72, easeIn);
+        _leapTarget
+          .copy(this.camera.position)
+          .addScaledVector(_camForward, depth);
+        _leapTarget.y += easeIn * 0.55;
+        fx.group.position.copy(_leapTarget);
+
+        fx.group.scale.setScalar(THREE.MathUtils.lerp(1.52, 2.45, easeIn));
+        fx.group.quaternion.copy(this.camera.quaternion);
+        fx.group.rotateZ(easeIn * 0.18);
+
+        const alpha = Math.max(0, 1 - easeIn * 1.15);
+        fx.cardMat.opacity = alpha;
+        fx.auraMat.opacity = alpha * 0.85;
+        fx.auraMesh.rotation.z += dt * 11;
+      } else {
+        this.scene.remove(fx.group);
+        fx.cardMesh.geometry.dispose();
+        fx.cardMat.dispose();
+        fx.auraMesh.geometry.dispose();
+        fx.auraMat.dispose();
+        this.freedMonsterLeaps.splice(i, 1);
+      }
+    }
+  }
+
   private spawnThrownDriver(vehicleKind: HumanVehicleKind): void {
     const rider = getRider(this.save.equipped.rider);
-    const startY = vehicleKind === 'van' ? 2.45 : vehicleKind === 'bike' ? 1.85 : 1.95;
+    const startY = vehicleKind === 'van' ? 2.55 : vehicleKind === 'bike' ? 1.95 : 2.1;
 
     // Aim toward the nearest live traffic car ahead (or across the middle lanes into traffic!)
     let targetCar: HighwayVehicle | null = null;
     let bestScore = Infinity;
     for (const v of this.vehicles) {
       if (!v.active || v.wrecking) continue;
-      if (v.z < -6 && v.z > -46) {
+      if (v.z < -5 && v.z > -38) {
         const score = Math.abs(v.z) + Math.abs(v.x - this.playerX) * 0.7;
         if (score < bestScore) {
           bestScore = score;
@@ -2613,80 +3141,121 @@ export class CryptidGame3DEngine {
     }
 
     this.hijackThrowSide = throwSide;
-    this.hijackThrowTimer = 0.52;
+    this.hijackThrowTimer = 0.68;
 
-    // Pick driver wardrobe matching the hijacked vehicle
+    // Bright, high-visibility self-lit comic wardrobe so the flying driver pops vividly at night!
     const jacketColor =
       vehicleKind === 'police'
-        ? 0x1d4ed8
+        ? 0x3b82f6
         : vehicleKind === 'van'
-          ? 0xfacc15
+          ? 0xfde047
           : vehicleKind === 'muscle'
-            ? 0xef4444
+            ? 0xff3b5c
             : vehicleKind === 'bike'
-              ? 0xf97316
+              ? 0xff7a29
               : 0x38bdf8;
-    const pantsColor = vehicleKind === 'police' || vehicleKind === 'van' ? 0x0f172a : 0x1d4ed8;
-    const hairColor = vehicleKind === 'police' || vehicleKind === 'bike' ? 0x111827 : 0x451a03;
+    const pantsColor =
+      vehicleKind === 'police'
+        ? 0x93c5fd
+        : vehicleKind === 'van'
+          ? 0xfef08a
+          : 0xf8fafc;
+    const hairColor = vehicleKind === 'police' || vehicleKind === 'bike' ? 0x1f2937 : 0x78350f;
 
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf6cfa9, roughness: 0.65 });
+    // Bright glowing comic spotlight halo behind the flailing driver so they stand out unmistakably!
+    const driverGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(1.55, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    driverGlow.position.set(0, 0.25, -0.35);
+    root.add(driverGlow);
+
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xffdfc2,
+      emissive: 0xffc896,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
+    });
     const faceMat = new THREE.MeshBasicMaterial({ map: this.getDriverFaceTexture() });
     const jacketMat = new THREE.MeshStandardMaterial({
       color: jacketColor,
-      roughness: 0.45,
+      roughness: 0.35,
       emissive: jacketColor,
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.65,
     });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.7 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x11131a, roughness: 0.5 });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: pantsColor,
+      emissive: pantsColor,
+      emissiveIntensity: 0.42,
+      roughness: 0.55,
+    });
+    const shoeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.45,
+      roughness: 0.4,
+    });
     const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.6 });
 
-    // Torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.76, 0.36), jacketMat);
+    // Chunky, comic-readable torso + contrasting vest stripe
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.82, 0.42), jacketMat);
     body.add(torso);
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.71, 0.16, 0.44),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    stripe.position.y = 0.08;
+    body.add(stripe);
 
-    // Head with terrified face on front AND back so camera always reads the panic!
-    const headMats = [skinMat, skinMat, hairMat, skinMat, faceMat, faceMat];
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), headMats);
-    head.position.y = 0.64;
+    // Larger head with terrified face on ALL 4 vertical sides so camera always sees the screaming panic!
+    const headMats = [faceMat, faceMat, hairMat, skinMat, faceMat, faceMat];
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), headMats);
+    head.position.y = 0.72;
     body.add(head);
 
-    // Articulated flailing arms
+    // Articulated oversized flailing limbs
     const makeLimb = (w: number, h: number, mat: THREE.Material, endMat: THREE.Material, yOff: number) => {
       const pivot = new THREE.Group();
       const seg = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
       seg.position.y = yOff;
       pivot.add(seg);
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, w * 0.9, w * 1.05), endMat);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(w * 1.18, w * 1.05, w * 1.18), endMat);
       tip.position.y = yOff * 2;
       pivot.add(tip);
       return pivot;
     };
 
-    const leftArm = makeLimb(0.2, 0.58, jacketMat, skinMat, -0.26);
-    leftArm.position.set(-0.42, 0.32, 0);
+    const leftArm = makeLimb(0.24, 0.64, jacketMat, skinMat, -0.29);
+    leftArm.position.set(-0.46, 0.34, 0);
     body.add(leftArm);
 
-    const rightArm = makeLimb(0.2, 0.58, jacketMat, skinMat, -0.26);
-    rightArm.position.set(0.42, 0.32, 0);
+    const rightArm = makeLimb(0.24, 0.64, jacketMat, skinMat, -0.29);
+    rightArm.position.set(0.46, 0.34, 0);
     body.add(rightArm);
 
-    const leftLeg = makeLimb(0.23, 0.62, pantsMat, shoeMat, -0.29);
-    leftLeg.position.set(-0.18, -0.38, 0);
+    const leftLeg = makeLimb(0.27, 0.68, pantsMat, shoeMat, -0.32);
+    leftLeg.position.set(-0.2, -0.42, 0);
     body.add(leftLeg);
 
-    const rightLeg = makeLimb(0.23, 0.62, pantsMat, shoeMat, -0.29);
-    rightLeg.position.set(0.18, -0.38, 0);
+    const rightLeg = makeLimb(0.27, 0.68, pantsMat, shoeMat, -0.32);
+    rightLeg.position.set(0.2, -0.42, 0);
     body.add(rightLeg);
 
-    // Scale driver slightly heroic (1.2x) so they read super clearly flying down the highway
-    body.scale.setScalar(1.2);
+    // Bold heroic scale (1.78x) so the thrown driver reads HUGE and hilarious across the whole highway!
+    body.scale.setScalar(1.78);
 
-    // Comic shout tag ("AAAHH!", "MY CAR!", "STOP! POLICE!")
+    // Big bold comic shout bubble floating high above the flailing driver
     const shouts =
       vehicleKind === 'police'
         ? ['BACKUP!!', 'STOP!!', 'MY CRUISER!']
@@ -2694,7 +3263,7 @@ export class CryptidGame3DEngine {
           ? ['MY VAN!!', 'AAAHH!!', 'MONSTER!!']
           : vehicleKind === 'bike'
             ? ['MY BIKE!!', 'WHOA!!', 'AAAHH!!']
-            : ['MY CAR!!', 'AAAHH!!', 'WHOA!!'];
+            : ['MY CAR!!', 'AAAHH!!', 'HELP!!'];
     const screamLabel = shouts[Math.floor(Math.random() * shouts.length)];
     const screamMat = new THREE.SpriteMaterial({
       map: this.getScreamTagTexture(screamLabel),
@@ -2702,51 +3271,51 @@ export class CryptidGame3DEngine {
       depthTest: false,
     });
     const screamSprite = new THREE.Sprite(screamMat);
-    screamSprite.scale.set(2.3, 0.88, 1);
-    screamSprite.position.set(0, 1.65, 0);
+    screamSprite.scale.set(3.5, 1.35, 1);
+    screamSprite.position.set(0, 2.45, 0);
+    screamSprite.renderOrder = 16;
     root.add(screamSprite);
 
-    // Chunky monster-colored grab arm + claws that visibly yanks & slings the driver out!
+    // Chunky glowing monster-colored grab arm + claws that visibly hoists & slings the driver overhead!
     const grabArm = new THREE.Group();
     const armMat = new THREE.MeshStandardMaterial({
       color: rider.bodyColor,
       emissive: rider.accentColor,
-      emissiveIntensity: 0.22,
-      roughness: 0.5,
+      emissiveIntensity: 0.45,
+      roughness: 0.42,
     });
     const clawMat = new THREE.MeshStandardMaterial({
       color: rider.accentColor,
       emissive: rider.accentColor,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
+      emissiveIntensity: 0.78,
+      roughness: 0.25,
     });
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.0, 8), armMat);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 1.0, 8), armMat);
     forearm.rotation.x = Math.PI / 2;
     forearm.position.z = 0.5;
     grabArm.add(forearm);
     for (let ci = -1; ci <= 1; ci++) {
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.32, 6), clawMat);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 6), clawMat);
       claw.rotation.x = Math.PI / 2;
-      claw.position.set(ci * 0.12, 0.04, 1.08);
+      claw.position.set(ci * 0.17, 0.06, 1.12);
       grabArm.add(claw);
     }
 
-    // Compute launch velocity that flings the driver cleanly FORWARD (-Z) into traffic!
-    let vx = throwSide * (5.6 + Math.random() * 2.4);
-    let vz = -(22 + Math.random() * 6);
-    const vy = 8.4 + Math.random() * 1.4;
+    // Sweeping high, close foreground throw arc so the player watches them soar & cartwheel into traffic!
+    let vx = throwSide * (7.2 + Math.random() * 2.8);
+    let vz = -(14.5 + Math.random() * 5.5);
+    const vy = 11.4 + Math.random() * 1.4;
     if (targetCar) {
-      // Lead the target car (which moves closer to player at relSpeed = playerSpeed - targetCar.speed)
-      const flightT = 0.72;
+      const flightT = 0.85;
       const relSpeed = Math.max(4, this.playerSpeed - targetCar.speed);
       const predictedZ = Math.min(-6, targetCar.z + relSpeed * flightT);
-      vx = THREE.MathUtils.clamp((targetCar.x - this.playerX) / flightT, -13, 13);
-      vz = THREE.MathUtils.clamp(predictedZ / flightT, -38, -14);
+      vx = THREE.MathUtils.clamp((targetCar.x - this.playerX) / flightT, -12, 12);
+      vz = THREE.MathUtils.clamp(predictedZ / flightT, -24, -12);
     }
 
-    const startPos = new THREE.Vector3(this.playerX - throwSide * 0.4, startY, -0.15);
+    const startPos = new THREE.Vector3(this.playerX - throwSide * 0.45, startY + 0.55, -0.15);
     root.position.copy(startPos);
-    grabArm.position.set(this.playerX, startY - 0.15, -0.1);
+    grabArm.position.set(this.playerX, startY + 0.1, -0.1);
 
     this.scene.add(root);
     this.scene.add(grabArm);
@@ -2763,15 +3332,15 @@ export class CryptidGame3DEngine {
       throwSide,
       startY,
       age: 0,
-      grabDuration: 0.24,
-      maxAge: 2.35,
+      grabDuration: 0.42,
+      maxAge: 2.85,
       released: false,
       pos: startPos,
       vel: new THREE.Vector3(vx, vy, vz),
       rotVel: new THREE.Vector3(
-        -9.5 - Math.random() * 4,
-        throwSide * (8 + Math.random() * 5),
-        -throwSide * (11 + Math.random() * 5),
+        -5.2 - Math.random() * 2.0,
+        throwSide * (4.2 + Math.random() * 2.4),
+        -throwSide * (6.0 + Math.random() * 2.5),
       ),
       bounces: 0,
       hitVehicleIds: new Set<number>(),
@@ -2785,77 +3354,77 @@ export class CryptidGame3DEngine {
       td.age += dt;
 
       // Wildly flailing panic limbs the entire time!
-      const flail = Math.sin(td.age * 32);
-      const flail2 = Math.cos(td.age * 28);
-      td.leftArm.rotation.z = -2.3 + flail * 0.9;
-      td.rightArm.rotation.z = 2.3 - flail * 0.9;
-      td.leftArm.rotation.x = flail2 * 0.8;
-      td.rightArm.rotation.x = -flail2 * 0.8;
-      td.leftLeg.rotation.x = flail * 1.1;
-      td.rightLeg.rotation.x = -flail * 1.1;
+      const flail = Math.sin(td.age * 30);
+      const flail2 = Math.cos(td.age * 26);
+      td.leftArm.rotation.z = -2.35 + flail * 0.95;
+      td.rightArm.rotation.z = 2.35 - flail * 0.95;
+      td.leftArm.rotation.x = flail2 * 0.85;
+      td.rightArm.rotation.x = -flail2 * 0.85;
+      td.leftLeg.rotation.x = flail * 1.15;
+      td.rightLeg.rotation.x = -flail * 1.15;
 
       if (td.age < td.grabDuration) {
-        // PHASE 1: Monster yanks driver UP out of the seat and swings them overhead!
+        // PHASE 1: Monster hoists driver HIGH ABOVE the vehicle roof & winds up the throw!
         const t = td.age / td.grabDuration;
         const arc = Math.sin(t * Math.PI);
-        const swingX = THREE.MathUtils.lerp(-td.throwSide * 0.55, td.throwSide * 1.15, t);
-        const liftY = td.startY + 0.35 + arc * 1.15;
-        const fwdZ = -0.15 - t * 1.1;
+        const swingX = THREE.MathUtils.lerp(-td.throwSide * 0.75, td.throwSide * 1.65, t);
+        const liftY = td.startY + 1.15 + arc * 1.55;
+        const fwdZ = -0.15 - t * 1.6;
         td.pos.set(this.playerX + swingX, liftY, fwdZ);
         td.group.position.copy(td.pos);
-        td.body.rotation.set(t * 0.5, 0, -td.throwSide * t * 1.2);
+        td.body.rotation.set(t * 0.45, 0, -td.throwSide * t * 1.1);
 
-        // Stretch monster grab-arm from the cab roof straight to the driver's collar!
-        const shoulderX = this.playerX + td.throwSide * 0.18;
-        const shoulderY = td.startY - 0.1;
+        // Stretch monster grab-arm from the cab roof straight up to the hoisted driver!
+        const shoulderX = this.playerX + td.throwSide * 0.22;
+        const shoulderY = td.startY + 0.1;
         const shoulderZ = -0.12;
         td.grabArm.visible = true;
         td.grabArm.position.set(shoulderX, shoulderY, shoulderZ);
         td.grabArm.lookAt(td.pos);
-        const reach = Math.max(0.4, td.grabArm.position.distanceTo(td.pos));
+        const reach = Math.max(0.5, td.grabArm.position.distanceTo(td.pos));
         td.grabArm.scale.set(1, 1, reach);
       } else {
-        // PHASE 2: RELEASE — Hurl the driver soaring & tumbling forward into traffic!
+        // PHASE 2: RELEASE — Hurl the driver soaring & cartwheeling high across traffic!
         if (!td.released) {
           td.released = true;
           soundEngine.playDriverThrow();
-          this.spawnSparkBurst(td.pos, '#FFD166', 10);
+          this.spawnSparkBurst(td.pos, '#FFD166', 14);
         }
 
         // Retract monster grab-arm swiftly after release
         const sinceRelease = td.age - td.grabDuration;
-        if (sinceRelease < 0.15) {
-          const retract = 1 - sinceRelease / 0.15;
-          td.grabArm.scale.set(retract, retract, Math.max(0.1, retract * 1.2));
-          td.grabArm.position.set(this.playerX, td.startY - 0.1, -0.12);
+        if (sinceRelease < 0.18) {
+          const retract = 1 - sinceRelease / 0.18;
+          td.grabArm.scale.set(retract, retract, Math.max(0.1, retract * 1.35));
+          td.grabArm.position.set(this.playerX, td.startY + 0.1, -0.12);
         } else {
           td.grabArm.visible = false;
         }
 
-        // Parabolic flight physics in highway chase frame
-        td.vel.y -= 21.5 * dt;
+        // High, buoyant parabolic flight physics so the driver stays super visible in mid-air!
+        td.vel.y -= 17.2 * dt;
         // Air drag gradually slows forward throw speed so driver eventually tumbles back through oncoming lanes
-        td.vel.z = THREE.MathUtils.damp(td.vel.z, this.playerSpeed * 0.42, 0.85, dt);
+        td.vel.z = THREE.MathUtils.damp(td.vel.z, this.playerSpeed * 0.36, 0.72, dt);
 
         td.pos.x += td.vel.x * dt;
         td.pos.y += td.vel.y * dt;
         td.pos.z += td.vel.z * dt;
 
         // Keep within road guardrails (ricochet off barriers!)
-        if (Math.abs(td.pos.x) > ROAD_HALF_WIDTH - 0.6) {
-          td.pos.x = Math.sign(td.pos.x) * (ROAD_HALF_WIDTH - 0.6);
-          td.vel.x = -td.vel.x * 0.65;
-          this.spawnSparkBurst(td.pos, '#FFD166', 6);
+        if (Math.abs(td.pos.x) > ROAD_HALF_WIDTH - 0.7) {
+          td.pos.x = Math.sign(td.pos.x) * (ROAD_HALF_WIDTH - 0.7);
+          td.vel.x = -td.vel.x * 0.7;
+          this.spawnSparkBurst(td.pos, '#FFD166', 8);
         }
 
-        // Bounce off midnight asphalt
-        if (td.pos.y <= 0.48 && td.vel.y < 0) {
-          td.pos.y = 0.48;
+        // Bounce high off midnight asphalt
+        if (td.pos.y <= 0.72 && td.vel.y < 0) {
+          td.pos.y = 0.72;
           if (td.bounces < 2) {
             td.bounces++;
-            td.vel.y = Math.max(4.0, Math.abs(td.vel.y) * 0.54);
-            td.vel.x *= 0.82;
-            this.spawnSparkBurst(td.pos, '#FF7A29', 7);
+            td.vel.y = Math.max(5.5, Math.abs(td.vel.y) * 0.62);
+            td.vel.x *= 0.85;
+            this.spawnSparkBurst(td.pos, '#FF7A29', 10);
           } else {
             td.vel.y = 0;
             td.vel.x *= 0.9;
@@ -2867,11 +3436,11 @@ export class CryptidGame3DEngine {
         td.body.rotation.y += td.rotVel.y * dt;
         td.body.rotation.z += td.rotVel.z * dt;
 
-        // Subtle flying spark trail while airborne
+        // Bright golden spark trail while soaring through the air so your eye locks onto them!
         td.sparkAccum += dt;
-        if (td.sparkAccum >= 0.065 && td.pos.y > 0.7 && td.age < 1.3) {
+        if (td.sparkAccum >= 0.048 && td.pos.y > 0.85 && td.age < 1.85) {
           td.sparkAccum = 0;
-          this.spawnSparkBurst(td.pos, '#FFD166', 1);
+          this.spawnSparkBurst(td.pos, '#FFD166', 3);
         }
 
         // Check if thrown driver smacks into any car in highway traffic!
@@ -2894,7 +3463,7 @@ export class CryptidGame3DEngine {
             // Startled traffic car takes massive panic, swerves, and awards bonus Dread!
             v.driftVx += (v.x >= td.pos.x ? 1 : -1) * 7.5;
             const comboMult = this.advanceCombo(1);
-            const bowlingBonus = Math.round(45 * this.stats.dreadMultiplier * comboMult);
+            const bowlingBonus = Math.round(45 * this.getEffectiveDreadMult() * comboMult);
             this.dreadThisRun += bowlingBonus;
             this.spawnSparkBurst(td.pos, '#FF5412', 14);
             this.shakeIntensity = Math.max(this.shakeIntensity, 0.28);
@@ -2944,6 +3513,293 @@ export class CryptidGame3DEngine {
     }
   }
 
+  private clearBossDemon(): void {
+    if (!this.bossDemon) return;
+    this.trafficRoot.remove(this.bossDemon.group);
+    disposeBossDemon(this.bossDemon);
+    this.bossDemon = null;
+  }
+
+  private stepBossChase(dt: number): void {
+    if (!this.bossDemon) {
+      this.bossSpawnTimer -= dt;
+      if (this.bossSpawnTimer <= 0) {
+        const boss = buildBossDemonMesh();
+        boss.x = this.playerX >= 0 ? -2.2 : 2.2;
+        boss.z = -108;
+        boss.speed = Math.max(28, this.stats.topSpeed * 0.88);
+        boss.weavePhase = Math.random() * Math.PI * 2;
+        boss.group.position.set(boss.x, 0, boss.z);
+        this.trafficRoot.add(boss.group);
+        this.bossDemon = boss;
+
+        soundEngine.playPoliceSirenBurst();
+        soundEngine.playScare('hellfire_scorch', false);
+        gamepadManager.rumble(0.7, 0.85, 240);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.42);
+
+        const alreadyUnlocked = this.save.unlockedRiders.includes('the_demon');
+        this.pushCallout(
+          'BOSS CHASE: THE DEMON!',
+          alreadyUnlocked ? 'CATCH IT FOR MASSIVE DREAD!' : 'KEEP UP & CATCH IT TO UNLOCK!',
+          '#FF2A54',
+          50,
+          28,
+        );
+        this.setToast(
+          alreadyUnlocked
+            ? 'WARNING: The Demon appeared ahead! Catch it for a +400 Dread Boss Bounty!'
+            : 'WARNING: The Demon appeared far ahead! Hold Gas / Nitro to catch and unlock it!',
+          4.5,
+        );
+        this.emitHud();
+      }
+      return;
+    }
+
+    const boss = this.bossDemon;
+    boss.timeRemaining -= dt;
+    boss.weavePhase += dt * 1.15;
+
+    // Smooth menacing weave across lanes while roaring down the midnight highway
+    const targetX = Math.sin(boss.weavePhase) * 5.2;
+    const prevX = boss.x;
+    boss.x = THREE.MathUtils.damp(boss.x, targetX, 2.2, dt);
+    const bossLean = THREE.MathUtils.clamp((boss.x - prevX) * 0.35, -0.25, 0.25);
+
+    // Keep speed brisk so coasting loses ground, while holding Gas / Nitro / Speed Burst closes the gap!
+    const targetSpeed = Math.max(28, this.stats.topSpeed * 0.88);
+    boss.speed = THREE.MathUtils.damp(boss.speed, targetSpeed, 2.5, dt);
+    boss.z += (this.playerSpeed - boss.speed) * dt;
+    boss.group.position.set(boss.x, 0, boss.z);
+    boss.group.rotation.z = -bossLean;
+
+    // Animate flapping hell-wings, pulsing twin exhaust cones, rotating catch ring & ember trail
+    const wingFlap = Math.sin(this.elapsed * 9.5) * 0.16;
+    boss.wingsGroup.rotation.z = wingFlap;
+    const flamePulse = 0.85 + Math.sin(this.elapsed * 42) * 0.32;
+    boss.exhaustL.scale.set(1, 1, flamePulse);
+    boss.exhaustR.scale.set(1, 1, flamePulse);
+    boss.targetRing.rotation.z += dt * 3.6;
+    (boss.auraPool.material as THREE.MeshBasicMaterial).opacity =
+      0.34 + Math.sin(this.elapsed * 10) * 0.14;
+
+    boss.sparkAccum += dt;
+    if (boss.sparkAccum >= 0.08) {
+      boss.sparkAccum = 0;
+      _v1.set(boss.x + (Math.random() - 0.5) * 1.6, 0.75, boss.z + 2.8);
+      this.spawnSparkBurst(_v1, Math.random() < 0.5 ? '#FF2A54' : '#FFD166', 2);
+    }
+
+    // CATCH CHECK: Player caught up to The Demon on the highway!
+    const dx = Math.abs(boss.x - this.playerX);
+    const caught =
+      (boss.z >= -8.8 && boss.z <= 8.5 && dx <= 4.6) ||
+      (boss.z > 0 && boss.z <= 12 && dx <= 5.4);
+
+    if (caught) {
+      const demonRider = getRider('the_demon');
+      const newlyUnlocked = !this.save.unlockedRiders.includes('the_demon');
+      const bossDread = Math.round(400 * this.getEffectiveDreadMult());
+      this.dreadThisRun += bossDread;
+      this.hp = Math.min(this.maxHp, this.hp + 1);
+      this.nitroFrac = 1.0;
+
+      if (!this.rescuedThisRun.includes('the_demon')) {
+        this.rescuedThisRun.push('the_demon');
+      }
+
+      _v1.set(boss.x, 2.2, boss.z);
+      this.spawnShockwave(_v1, 24, '#FF2A54', false, 0.85);
+      this.spawnSparkBurst(_v1, '#FF2A54', 30);
+      this.spawnSparkBurst(_v1, '#FFD166', 22);
+      this.spawnFreedMonsterLeap(demonRider, boss.x, 2.6, Math.min(-3, boss.z));
+
+      soundEngine.playRescueFanfare();
+      gamepadManager.rumble(0.95, 0.95, 300);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.72);
+      this.hitstopTimer = 0.05;
+
+      this.pushCallout(
+        'THE DEMON CAUGHT!',
+        newlyUnlocked
+          ? `BOSS UNLOCKED IN GARAGE · +${bossDread} DREAD`
+          : `BOSS BOUNTY CLAIMED · +${bossDread} DREAD`,
+        '#FF2A54',
+        50,
+        28,
+      );
+      this.setToast(
+        newlyUnlocked
+          ? 'BOSS DEFEATED! The Demon is now permanently unlocked in your Garage!'
+          : `Caught The Demon again! +${bossDread} Boss Bounty Dread!`,
+        4.6,
+      );
+      this.callbacks.onMonsterRescued('the_demon');
+      this.addWantedHeat(36, 'INFERNAL BOSS TAKEDOWN!');
+
+      this.clearBossDemon();
+      this.bossSpawnTimer = 50 + Math.random() * 18;
+      this.emitHud();
+      return;
+    }
+
+    // ESCAPE CHECK: Ran out of time or fell too far behind — disappears and can return later!
+    if (boss.timeRemaining <= 0 || boss.z < -178) {
+      _v1.set(boss.x, 2.0, Math.max(-130, boss.z));
+      this.spawnShockwave(_v1, 16, '#FF2A54', false, 0.55);
+      this.spawnSparkBurst(_v1, '#FF2A54', 18);
+      this.pushCallout(
+        'THE DEMON GOT AWAY!',
+        'IT VANISHED — IT WILL APPEAR AGAIN LATER',
+        '#FF7A29',
+        50,
+        30,
+      );
+      this.setToast('The Demon got away into the midnight fog — it can appear again later!', 3.6);
+
+      this.clearBossDemon();
+      this.bossSpawnTimer = 34 + Math.random() * 14;
+      this.emitHud();
+    }
+  }
+
+  private clearOffRamp(): void {
+    if (!this.offRamp) return;
+    this.world.root.remove(this.offRamp.group);
+    disposeOffRamp(this.offRamp);
+    this.offRamp = null;
+  }
+
+  private applySceneBiome(biomeId: HighwayBiomeId): void {
+    const def = HIGHWAY_BIOMES[biomeId];
+    this.currentBiome = biomeId;
+    applyBiomeToWorld(this.world, biomeId);
+
+    this.scene.background = new THREE.Color(def.skyBg);
+    this.scene.fog = new THREE.FogExp2(def.fogColor, def.fogDensity);
+    this.hemiLight.color.setHex(def.hemiSky);
+    this.hemiLight.groundColor.setHex(def.hemiGround);
+    this.keyLight.color.setHex(def.keyColor);
+    this.rimOrangeLight.color.setHex(def.rimA);
+    this.rimLimeLight.color.setHex(def.rimB);
+
+    if (this.emberPoints) {
+      (this.emberPoints.material as THREE.PointsMaterial).color.setHex(def.emberColor);
+    }
+  }
+
+  private switchHighwayBiome(targetBiome: HighwayBiomeId, side: -1 | 1): void {
+    const def = HIGHWAY_BIOMES[targetBiome];
+    this.prevBiome = this.currentBiome;
+    this.applySceneBiome(targetBiome);
+
+    // Dramatic road-switch bank, luminous flash & smooth merge onto the new highway!
+    this.offRampBankSide = side;
+    this.offRampBankTimer = 0.72;
+    this.biomeTransitionFlash = 0.95;
+    this.biomeTransitionColor = def.accentHex;
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.36);
+
+    // Smoothly merge the rider onto the inner lane of the brand-new road
+    this.playerX = -side * 2.2;
+    this.playerVx = 0;
+
+    // Clear far-ahead civilian traffic so the brand-new road opens up cleanly
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i];
+      if (!v.isPolice && v.z < -22) {
+        this.trafficRoot.remove(v.group);
+        this.vehicles.splice(i, 1);
+      }
+    }
+
+    const bonus = Math.round(150 * this.getEffectiveDreadMult());
+    this.dreadThisRun += bonus;
+    this.nitroFrac = Math.min(1, this.nitroFrac + 0.3);
+    this.spawnSparkBurst(new THREE.Vector3(this.playerX, 1.4, -2), def.accentHex, 24);
+    soundEngine.playNitro();
+    soundEngine.playRescueFanfare();
+    gamepadManager.rumble(260, 0.55, 0.8);
+
+    this.pushCallout(
+      `EXIT TAKEN · ${def.roadName.toUpperCase()}`,
+      `NOW ENTERING ${def.zoneName.toUpperCase()} · +${bonus} DREAD`,
+      def.accentHex,
+      50,
+      36,
+    );
+    this.setToast(`Route Changed: ${def.roadName} (${def.zoneName})`, 3.2);
+  }
+
+  private stepOffRamps(dt: number): void {
+    if (!this.offRamp) {
+      this.offRampSpawnTimer -= dt;
+      if (this.offRampSpawnTimer <= 0) {
+        // Pick a random different biome (preferring not to immediately return to the previous road)
+        const candidates = BIOME_ORDER.filter(
+          (b) => b !== this.currentBiome && b !== this.prevBiome,
+        );
+        const pool =
+          candidates.length > 0
+            ? candidates
+            : BIOME_ORDER.filter((b) => b !== this.currentBiome);
+        const targetBiome = pool[Math.floor(Math.random() * pool.length)];
+        const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
+
+        const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+        const ramp = buildOffRampMesh(side, targetBiome, maxAniso);
+        ramp.z = -175;
+        ramp.group.position.z = ramp.z;
+        this.world.root.add(ramp.group);
+        this.offRamp = ramp;
+
+        const def = HIGHWAY_BIOMES[targetBiome];
+        this.setToast(
+          `Off-Ramp Ahead (${side < 0 ? 'LEFT' : 'RIGHT'}): ${def.roadName} — ${def.zoneName}`,
+          3.4,
+        );
+      }
+      return;
+    }
+
+    const ramp = this.offRamp;
+    ramp.z += this.playerSpeed * dt;
+    ramp.group.position.z = ramp.z;
+
+    // Sequential pulsing exit chevrons & alternating gantry beacons
+    const pulsePhase = this.elapsed * 7.5;
+    for (let i = 0; i < ramp.chevrons.length; i++) {
+      const wave = 0.5 + 0.5 * Math.sin(pulsePhase - i * 0.9);
+      const mat = ramp.chevrons[i].material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.25 + wave * 0.72;
+      ramp.chevrons[i].scale.setScalar(0.92 + wave * 0.22);
+    }
+    const blinkA = Math.floor(this.elapsed * 5) % 2 === 0;
+    (ramp.beaconL.material as THREE.MeshBasicMaterial).opacity = blinkA ? 0.95 : 0.2;
+    (ramp.beaconR.material as THREE.MeshBasicMaterial).opacity = blinkA ? 0.2 : 0.95;
+    (ramp.portalGlow.material as THREE.MeshBasicMaterial).opacity =
+      0.48 + Math.sin(this.elapsed * 6) * 0.22;
+
+    // Check if the player steered into the exit-side lane as they reach the off-ramp throat!
+    const aligned = ramp.side === 1 ? this.playerX >= 3.4 : this.playerX <= -3.4;
+    if (!ramp.taken && aligned && ramp.z >= -8.0 && ramp.z <= 5.5) {
+      ramp.taken = true;
+      const target = ramp.targetBiome;
+      const side = ramp.side;
+      this.clearOffRamp();
+      this.switchHighwayBiome(target, side);
+      this.offRampSpawnTimer = 18 + Math.random() * 10;
+      return;
+    }
+
+    // Passed the off-ramp without taking it
+    if (ramp.z > 28) {
+      this.clearOffRamp();
+      this.offRampSpawnTimer = 15 + Math.random() * 10;
+    }
+  }
+
   private updateChaseCamera(dt: number): void {
     const isFoot = this.controlMode === 'on_foot';
     const isFourWheeler =
@@ -2978,6 +3834,12 @@ export class CryptidGame3DEngine {
     _camLookCurr.z = THREE.MathUtils.damp(_camLookCurr.z, _camLookGoal.z, 9, dt);
     this.camera.lookAt(_camLookCurr);
 
+    // Subtle dramatic curve-banking roll while sweeping off an exit ramp onto a new road!
+    if (this.offRampBankTimer > 0) {
+      const bankPulse = Math.sin((this.offRampBankTimer / 0.72) * Math.PI);
+      this.camera.rotation.z += -this.offRampBankSide * bankPulse * 0.16;
+    }
+
     // Sync Web Audio 3D AudioListener with the live chase camera for accurate HRTF spatialization
     const fx = _camLookCurr.x - this.camera.position.x;
     const fy = _camLookCurr.y - this.camera.position.y;
@@ -2992,7 +3854,16 @@ export class CryptidGame3DEngine {
       fz / fLen,
     );
 
-    const targetFov = this.nitroActive ? 70 : isFoot ? 55 : 60;
+    const targetFov =
+      this.offRampBankTimer > 0
+        ? 73
+        : this.speedBurstTimer > 0
+          ? 72
+          : this.nitroActive
+            ? 70
+            : isFoot
+              ? 55
+              : 60;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
       this.camera.updateProjectionMatrix();
@@ -3077,6 +3948,7 @@ export class CryptidGame3DEngine {
         riderId: this.captiveTruck.rider.id,
         riderName: this.captiveTruck.rider.name,
         poolNumber: this.captiveTruck.rider.poolNumber,
+        exclusiveRoute: this.captiveTruck.rider.exclusiveRoute,
         hpFrac: THREE.MathUtils.clamp(this.captiveTruck.hp / this.captiveTruck.maxHp, 0, 1),
         distanceAhead: Math.round(-this.captiveTruck.z),
         canLeapToBreak: this.isCaptiveTruckInRange(this.captiveTruck),
@@ -3106,6 +3978,23 @@ export class CryptidGame3DEngine {
             1,
           );
 
+    const activeBiome = HIGHWAY_BIOMES[this.currentBiome];
+    let offRampAhead: OffRampHudInfo | null = null;
+    if (this.offRamp && !this.offRamp.taken && this.offRamp.z < 10) {
+      const targetDef = HIGHWAY_BIOMES[this.offRamp.targetBiome];
+      const aligned =
+        this.offRamp.side === 1 ? this.playerX >= 3.4 : this.playerX <= -3.4;
+      offRampAhead = {
+        side: this.offRamp.side,
+        targetBiome: this.offRamp.targetBiome,
+        targetRoadName: targetDef.roadName,
+        targetZoneName: targetDef.zoneName,
+        targetColor: targetDef.accentHex,
+        distanceAhead: Math.max(0, Math.round(-this.offRamp.z)),
+        aligned,
+      };
+    }
+
     this.callbacks.onHudUpdate({
       dreadThisRun: this.dreadThisRun,
       bankDread: this.save.dread + this.dreadThisRun,
@@ -3117,8 +4006,18 @@ export class CryptidGame3DEngine {
       bestCombo: this.bestCombo,
       comboTimerFrac:
         this.combo > 0 ? THREE.MathUtils.clamp(this.comboTimer / this.stats.comboWindow, 0, 1) : 0,
+      nearMissStreak: this.nearMissStreak,
+      bestNearMissStreak: this.bestNearMissStreak,
+      nearMissMultiplier: this.getNearMissMultiplier(),
       hp: this.hp,
       maxHp: this.maxHp,
+      crashShieldActive: this.crashShieldActive,
+      speedBurstActive: this.speedBurstTimer > 0,
+      speedBurstFrac: THREE.MathUtils.clamp(
+        this.speedBurstTimer / this.speedBurstDuration,
+        0,
+        1,
+      ),
       damageFlash: this.damageFlash,
       mph: Math.round(this.playerSpeed * 2.15),
       nitroFrac: this.nitroFrac,
@@ -3135,6 +4034,19 @@ export class CryptidGame3DEngine {
       inDarkness: this.darknessTimer > 0,
       inSpotlightWarning: this.inSpotlightWarning,
       captiveTruck: captiveInfo,
+      bossChase: this.bossDemon
+        ? ({
+            name: 'The Demon',
+            distanceAhead: Math.max(0, Math.round(-this.bossDemon.z)),
+            timeRemainingSec: Math.max(0, Math.ceil(this.bossDemon.timeRemaining)),
+            timeRemainingFrac: THREE.MathUtils.clamp(
+              this.bossDemon.timeRemaining / this.bossDemon.maxTime,
+              0,
+              1,
+            ),
+            alreadyUnlocked: this.save.unlockedRiders.includes('the_demon'),
+          } satisfies BossChaseHudInfo)
+        : null,
       rescuedThisRun: [...this.rescuedThisRun],
       signatureName: rider.signatureName,
       signatureReadyFrac: THREE.MathUtils.clamp(1 - this.signatureCooldown / sigMax, 0, 1),
@@ -3143,6 +4055,12 @@ export class CryptidGame3DEngine {
       wantedStars: this.wantedStars,
       wantedHeatFrac,
       policeChasingCount: this.policeChasingCount,
+      currentRoadName: activeBiome.roadName,
+      currentZoneName: activeBiome.zoneName,
+      currentRoadColor: activeBiome.accentHex,
+      offRampAhead,
+      biomeTransitionFlash: this.biomeTransitionFlash,
+      biomeTransitionColor: this.biomeTransitionColor,
       statusToast: this.statusToast,
       callouts: this.callouts.length > 0 ? [{ ...this.callouts[0] }] : [],
     });
@@ -3253,9 +4171,18 @@ export class CryptidGame3DEngine {
       this.scene.remove(td.grabArm);
     }
     this.thrownDrivers = [];
+    this.clearBossDemon();
+    this.clearFreedMonsterLeaps();
+    this.clearOffRamp();
     this.driverFaceTex?.dispose();
     for (const tex of this.screamTagTextures.values()) tex.dispose();
     this.screamTagTextures.clear();
+    if (this.playerShieldMesh) {
+      this.playerShieldMesh.geometry.dispose();
+      (this.playerShieldMesh.material as THREE.Material).dispose();
+      this.scene.remove(this.playerShieldMesh);
+      this.playerShieldMesh = null;
+    }
 
     for (const d of this.world.disposables) d.dispose();
     this.renderer.dispose();

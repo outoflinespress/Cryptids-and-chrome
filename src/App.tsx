@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Flame,
+  Gamepad2,
   Play,
   RotateCcw,
   Trash2,
-  Truck,
   Volume2,
   VolumeX,
   Wrench,
@@ -13,7 +12,14 @@ import { GarageModal } from './components/GarageModal';
 import { HudOverlay } from './components/HudOverlay';
 import { MonsterArtwork } from './components/MonsterArtwork';
 import { MonsterRadioWidget } from './components/MonsterRadioWidget';
+import { RunResultsCard } from './components/RunResultsCard';
 import { soundEngine } from './game/audio';
+import {
+  gamepadManager,
+  getControllerGlyphs,
+  type ControllerInfo,
+  type GamepadFrameState,
+} from './game/gamepad';
 import { monsterRadio } from './game/monsterRadio';
 import {
   countAffordableUpgrades,
@@ -26,6 +32,7 @@ import {
 } from './game/catalog';
 import { CryptidGame3DEngine, type TouchControlId } from './game/engine3d';
 import {
+  DreadSpendId,
   GameScreen,
   HudSnapshot,
   PlayerSave,
@@ -45,6 +52,9 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [controllerInfo, setControllerInfo] = useState<ControllerInfo>(() =>
+    gamepadManager.getInfo(),
+  );
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -52,14 +62,34 @@ export default function App() {
   const screenRef = useRef(screen);
   screenRef.current = screen;
 
+  const menuActionsRef = useRef<{
+    startRun: () => void;
+    bankAndExit: () => void;
+    transitionScreen: (next: GameScreen) => void;
+    cycleQuickRider: (dir: -1 | 1) => void;
+  }>({
+    startRun: () => {},
+    bankAndExit: () => {},
+    transitionScreen: () => {},
+    cycleQuickRider: () => {},
+  });
+
+  useEffect(() => {
+    return gamepadManager.subscribe(setControllerInfo);
+  }, []);
+
   const updateSave = useCallback((updater: (prev: PlayerSave) => PlayerSave) => {
     setSave((prev) => {
       const next = updater(prev);
       persistSave(next);
-      engineRef.current?.syncSave(next);
       return next;
     });
   }, []);
+
+  // Reliably sync any rider, bike, upgrade, or cosmetic change to the 3D engine
+  useEffect(() => {
+    engineRef.current?.syncSave(save);
+  }, [save]);
 
   // Mount Three.js engine once cleanly
   useEffect(() => {
@@ -84,7 +114,17 @@ export default function App() {
             rescuedRiders: rescued,
           };
           persistSave(next);
-          engineRef.current?.syncSave(next);
+          return next;
+        });
+      },
+      onSpendDread: (amount: number) => {
+        if (amount <= 0) return;
+        setSave((prev) => {
+          const next: PlayerSave = {
+            ...prev,
+            dread: Math.max(0, prev.dread - amount),
+          };
+          persistSave(next);
           return next;
         });
       },
@@ -101,7 +141,6 @@ export default function App() {
             runsCompleted: prev.runsCompleted + 1,
           };
           persistSave(next);
-          engineRef.current?.syncSave(next);
           return next;
         });
         setSummary(data);
@@ -111,6 +150,57 @@ export default function App() {
         if (screenRef.current === 'PLAYING') {
           engineRef.current?.setScreen('PAUSED');
           setScreen('PAUSED');
+        }
+      },
+      onToggleDock: () => {
+        setDockCollapsed((prev) => !prev);
+      },
+      onRadioNext: () => {
+        monsterRadio.nextStation();
+      },
+      onRadioToggle: () => {
+        monsterRadio.togglePower();
+      },
+      onGamepadMenu: (gp: GamepadFrameState) => {
+        const curScreen = screenRef.current;
+        const { justPressed } = gp;
+        if (justPressed.radioNext) monsterRadio.nextStation();
+        if (justPressed.radioToggle) monsterRadio.togglePower();
+
+        if (curScreen === 'TITLE') {
+          if (justPressed.confirm || justPressed.pause) {
+            menuActionsRef.current.startRun();
+          } else if (justPressed.hijack) {
+            soundEngine.playGarageClick();
+            menuActionsRef.current.transitionScreen('GARAGE');
+          } else if (justPressed.prevScare || justPressed.navLeft) {
+            menuActionsRef.current.cycleQuickRider(-1);
+          } else if (justPressed.nextScare || justPressed.navRight) {
+            menuActionsRef.current.cycleQuickRider(1);
+          }
+        } else if (curScreen === 'PAUSED') {
+          if (justPressed.pause || justPressed.confirm || justPressed.back) {
+            soundEngine.playGarageClick();
+            menuActionsRef.current.transitionScreen('PLAYING');
+          } else if (justPressed.hijack) {
+            menuActionsRef.current.bankAndExit();
+          } else if (justPressed.signature) {
+            menuActionsRef.current.startRun();
+          }
+        } else if (curScreen === 'GARAGE') {
+          if (justPressed.back) {
+            soundEngine.playGarageClick();
+            menuActionsRef.current.transitionScreen('TITLE');
+          } else if (justPressed.pause) {
+            menuActionsRef.current.startRun();
+          }
+        } else if (curScreen === 'SUMMARY') {
+          if (justPressed.confirm || justPressed.pause) {
+            menuActionsRef.current.startRun();
+          } else if (justPressed.hijack || justPressed.back) {
+            soundEngine.playGarageClick();
+            menuActionsRef.current.transitionScreen('GARAGE');
+          }
         }
       },
     });
@@ -143,6 +233,28 @@ export default function App() {
     engineRef.current?.bankAndExitRun();
   }, []);
 
+  const cycleQuickRider = useCallback(
+    (dir: -1 | 1) => {
+      const unlocked = saveRef.current.unlockedRiders;
+      if (unlocked.length <= 1) return;
+      const idx = Math.max(0, unlocked.indexOf(saveRef.current.equipped.rider));
+      const nextId = unlocked[(idx + dir + unlocked.length) % unlocked.length];
+      soundEngine.playGarageClick();
+      updateSave((prev) => ({
+        ...prev,
+        equipped: { ...prev.equipped, rider: nextId },
+      }));
+    },
+    [updateSave],
+  );
+
+  menuActionsRef.current = {
+    startRun: handleStartRun,
+    bankAndExit: handleBankAndExit,
+    transitionScreen,
+    cycleQuickRider,
+  };
+
   const handleToggleMute = useCallback(() => {
     const nextMuted = soundEngine.toggleMute();
     setMuted(nextMuted);
@@ -156,7 +268,6 @@ export default function App() {
     const fresh = structuredClone(DEFAULT_SAVE);
     persistSave(fresh);
     setSave(fresh);
-    engineRef.current?.syncSave(fresh);
     setConfirmReset(false);
     transitionScreen('TITLE');
   }, [confirmReset, transitionScreen]);
@@ -219,6 +330,10 @@ export default function App() {
   const quickSwitchRiders = useMemo(
     () => save.unlockedRiders.slice(0, 6).map((id) => getRider(id)),
     [save.unlockedRiders],
+  );
+  const gpGlyphs = useMemo(
+    () => (controllerInfo.connected ? getControllerGlyphs(controllerInfo.brand) : null),
+    [controllerInfo.connected, controllerInfo.brand],
   );
 
   return (
@@ -313,6 +428,14 @@ export default function App() {
                 </button>
               </div>
               <MonsterRadioWidget variant="title" />
+              {controllerInfo.connected && (
+                <div className="bg-[#0e111a]/92 border-2 border-[#8cff2e]/80 px-3 py-1.5 flex items-center gap-2 shadow-lg">
+                  <Gamepad2 className="w-4 h-4 text-[#8cff2e] shrink-0" />
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#8cff2e]">
+                    {controllerInfo.label}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -386,6 +509,11 @@ export default function App() {
                 >
                   <Play className="w-5 h-5 fill-current" />
                   <span>Hit the Highway</span>
+                  {gpGlyphs && (
+                    <span className="font-mono text-xs font-extrabold bg-[#0c0e14] text-[#ffb08a] px-1.5 py-0.5">
+                      {gpGlyphs.confirm}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -398,6 +526,11 @@ export default function App() {
                 >
                   <Wrench className="w-4 h-4 text-[#ff7a29]" />
                   <span>Garage &amp; 51 Monsters</span>
+                  {gpGlyphs && (
+                    <span className="font-mono text-xs font-bold bg-[#0b0e16] text-[#ff7a29] border border-[#343e56] px-1.5 py-0.5">
+                      {gpGlyphs.hijack}
+                    </span>
+                  )}
                   {affordableCount > 0 && (
                     <span className="font-mono text-[11px] font-bold bg-[#8cff2e] text-[#0b0e18] px-2 py-0.5">
                       {affordableCount}{' '}
@@ -410,7 +543,9 @@ export default function App() {
 
             {/* Bottom Right Compact Control Strip */}
             <div className="bg-[#0e111a]/90 border border-[#2a3142] px-3.5 py-2 text-[11px] font-mono text-[#b4bdce] max-w-xl">
-              Drag Road / Left-Right / A-D Steer · Gas-Brake / W-S Speed · Tap or 1–5 / Space Scares · Q Signature · F Hijack / Rescue · Shift Nitro · R / M Monster Radio
+              {gpGlyphs
+                ? `L-Stick / D-Pad Steer · ${gpGlyphs.gas} Gas · ${gpGlyphs.brake} Brake · ${gpGlyphs.scare} Scare · ${gpGlyphs.prevScare}/${gpGlyphs.nextScare} Switch Scare · ${gpGlyphs.signature} Signature · ${gpGlyphs.hijack} Hijack / Rescue · ${gpGlyphs.nitro} Nitro · ${gpGlyphs.pause} Pause`
+                : 'Drag Road / A-D / L-Stick Steer · W-S / R2-L2 Speed · Space / ✕ Scare · Q / □ Signature · F / △ Hijack · Shift / ○ Nitro · PS & Gamepad Ready'}
             </div>
           </div>
         </div>
@@ -422,6 +557,7 @@ export default function App() {
           hud={hud}
           muted={muted}
           dockCollapsed={dockCollapsed}
+          controllerBrand={controllerInfo.connected ? controllerInfo.brand : null}
           onToggleDock={() => setDockCollapsed((p) => !p)}
           onToggleMute={handleToggleMute}
           onPause={() => transitionScreen('PAUSED')}
@@ -431,6 +567,9 @@ export default function App() {
           onTriggerSignature={() => engineRef.current?.triggerSignaturePower()}
           onTriggerLeapOrHijack={() => engineRef.current?.triggerLeapOrHijack()}
           onTriggerNitro={() => engineRef.current?.triggerNitro()}
+          onSpendDreadAction={(action: DreadSpendId) =>
+            engineRef.current?.spendDreadOn(action)
+          }
           onTouchInput={(control: TouchControlId, active: boolean) =>
             engineRef.current?.setTouchInput(control, active)
           }
@@ -472,17 +611,27 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => transitionScreen('PLAYING')}
-                className="w-full py-2.5 bg-[#8cff2e] hover:bg-[#a6ff59] text-[#0c0e14] font-display text-xl font-extrabold tracking-wider uppercase cursor-pointer"
+                className="w-full py-2.5 bg-[#8cff2e] hover:bg-[#a6ff59] text-[#0c0e14] font-display text-xl font-extrabold tracking-wider uppercase flex items-center justify-center gap-2 cursor-pointer"
               >
-                Resume Chase
+                <span>Resume Chase</span>
+                {gpGlyphs && (
+                  <span className="font-mono text-xs bg-[#0c0e14] text-[#8cff2e] px-1.5 py-0.5">
+                    {gpGlyphs.confirm}
+                  </span>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={handleBankAndExit}
-                className="w-full py-2.5 bg-[#ff7a29] hover:bg-[#ff944d] text-[#0c0e14] font-display text-xl font-extrabold tracking-wider uppercase cursor-pointer"
+                className="w-full py-2.5 bg-[#ff7a29] hover:bg-[#ff944d] text-[#0c0e14] font-display text-xl font-extrabold tracking-wider uppercase flex items-center justify-center gap-2 cursor-pointer"
               >
-                Bank Haul &amp; End Run
+                <span>Bank Haul &amp; End Run</span>
+                {gpGlyphs && (
+                  <span className="font-mono text-xs bg-[#0c0e14] text-[#ff7a29] px-1.5 py-0.5">
+                    {gpGlyphs.hijack}
+                  </span>
+                )}
               </button>
 
               <button
@@ -492,6 +641,11 @@ export default function App() {
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Restart Highway Run</span>
+                {gpGlyphs && (
+                  <span className="font-mono text-xs bg-[#0b0e16] text-[#d0d7e3] border border-[#343d54] px-1.5 py-0.5">
+                    {gpGlyphs.signature}
+                  </span>
+                )}
               </button>
 
               <button
@@ -529,153 +683,21 @@ export default function App() {
         </div>
       )}
 
-      {/* RUN SUMMARY MODAL */}
+      {/* RUN RESULTS CARD MODAL */}
       {screen === 'SUMMARY' && summary && (
-        <div className="fixed inset-0 z-30 bg-[#080a12]/85 flex items-center justify-center p-4">
-          <div className="ink-panel w-full max-w-lg p-6 space-y-5 max-h-[92vh] overflow-y-auto ink-scroll">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="font-mono text-xs uppercase tracking-widest text-[#ff7a29]">
-                  {summary.endedByDefeat
-                    ? 'Wiped Out on the Expressway'
-                    : 'Midnight Haul Banked'}
-                </div>
-                <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-[#f4efe6] leading-none mt-1">
-                  Run Complete
-                </h2>
-              </div>
-              {summary.isNewRecord && (
-                <div className="bg-[#8cff2e] text-[#0c0e14] font-mono text-xs font-bold uppercase px-2.5 py-1">
-                  New Record
-                </div>
-              )}
-            </div>
-
-            {/* Primary Haul Box */}
-            <div className="bg-[#121622] border-2 border-[#ff7a29]/60 p-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Flame className="w-6 h-6 text-[#ff7a29]" />
-                <div>
-                  <div className="font-mono text-[11px] uppercase text-[#9aa3b2]">
-                    Dread Banked
-                  </div>
-                  <div className="font-mono text-3xl font-bold text-[#ff7a29] tabular-nums leading-none">
-                    +{summary.dreadEarned.toLocaleString()}
-                  </div>
-                </div>
-              </div>
-              <div className="text-right font-mono">
-                <div className="text-[11px] uppercase text-[#9aa3b2]">
-                  Total Bank
-                </div>
-                <div className="text-lg font-bold text-[#f4efe6] tabular-nums">
-                  {save.dread.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stats Grid */}
-            <div className="grid grid-cols-3 gap-2.5 font-mono text-center">
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Wrecks</div>
-                <div className="text-xl font-bold text-[#f4efe6] tabular-nums mt-0.5">
-                  {summary.wreckedCount}
-                </div>
-              </div>
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Hijacks</div>
-                <div className="text-xl font-bold text-[#ff7a29] tabular-nums mt-0.5">
-                  {summary.hijackedCount}
-                </div>
-              </div>
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Best Combo</div>
-                <div className="text-xl font-bold text-[#8cff2e] tabular-nums mt-0.5">
-                  {summary.bestCombo}×
-                </div>
-              </div>
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Top Speed</div>
-                <div className="text-base font-bold text-[#f4efe6] tabular-nums mt-0.5">
-                  {summary.maxMph} MPH
-                </div>
-              </div>
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Distance</div>
-                <div className="text-base font-bold text-[#f4efe6] tabular-nums mt-0.5">
-                  {summary.distanceMiles.toFixed(2)} mi
-                </div>
-              </div>
-              <div className="ink-card p-2.5">
-                <div className="text-[10px] uppercase text-[#9aa3b2]">Roadside Props</div>
-                <div className="text-base font-bold text-[#f4efe6] tabular-nums mt-0.5">
-                  {summary.propsTriggered}
-                </div>
-              </div>
-            </div>
-
-            {/* Rescued Cryptids Showcase */}
-            {summary.rescuedRiders.length > 0 && (
-              <div className="bg-[#131b18] border-2 border-[#8cff2e]/60 p-3.5">
-                <div className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-[#8cff2e]">
-                  <Truck className="w-4 h-4" />
-                  <span>
-                    Rescued &amp; Unlocked ({summary.rescuedRiders.length})
-                  </span>
-                </div>
-                <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {summary.rescuedRiders.map((rid) => {
-                    const r = getRider(rid);
-                    return (
-                      <div
-                        key={rid}
-                        className="bg-[#121622] border border-[#2f3b32] p-1.5"
-                      >
-                        <MonsterArtwork rider={r} className="w-full h-24" />
-                        <div className="mt-1 font-display text-sm uppercase text-[#f4efe6] truncate">
-                          {r.name}
-                        </div>
-                        <div className="text-[10px] font-mono text-[#8cff2e]">
-                          Now Playable in Garage
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playGarageClick();
-                  transitionScreen('GARAGE');
-                }}
-                className="py-3 bg-[#1a2030] hover:bg-[#242c42] border-2 border-[#3a455e] hover:border-[#ff7a29] text-[#f4efe6] font-display text-xl font-bold tracking-wider uppercase flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Wrench className="w-5 h-5 text-[#ff7a29]" />
-                <span>Open Garage</span>
-                {affordableCount > 0 && (
-                  <span className="font-mono text-[11px] font-bold bg-[#8cff2e] text-[#0b0e18] px-2 py-0.5">
-                    {affordableCount}{' '}
-                    {affordableCount === 1 ? 'Upgrade Ready' : 'Upgrades Ready'}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartRun}
-                className="py-3 bg-[#ff5412] hover:bg-[#ff6d33] text-[#0c0e14] font-display text-xl font-extrabold tracking-wider uppercase flex items-center justify-center gap-2 border-2 border-[#ffb08a] cursor-pointer"
-              >
-                <Play className="w-5 h-5 fill-current" />
-                <span>Hit Highway Again</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <RunResultsCard
+          summary={summary}
+          save={save}
+          activeRider={activeRider}
+          activeBike={activeBike}
+          affordableCount={affordableCount}
+          gpGlyphs={gpGlyphs}
+          onOpenGarage={() => {
+            soundEngine.playGarageClick();
+            transitionScreen('GARAGE');
+          }}
+          onPlayAgain={handleStartRun}
+        />
       )}
     </div>
   );

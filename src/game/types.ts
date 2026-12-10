@@ -80,7 +80,7 @@ export interface ArtCrop {
 export interface RiderDef {
   id: RiderId;
   poolNumber: string;
-  collection: 'free' | 'pool1' | 'pool2';
+  collection: 'free' | 'pool1' | 'pool2' | 'boss';
   name: string;
   epithet: string;
   origin: string;
@@ -97,6 +97,8 @@ export interface RiderDef {
   bodyColor: string;
   secondaryColor: string;
   eyeColor: string;
+  exclusiveRoute?: HighwayBiomeId;
+  bossExclusive?: boolean;
   art: ArtCrop;
   bonuses: {
     speedMult?: number;
@@ -247,13 +249,47 @@ export interface FloatingCallout {
   age: number;
 }
 
+export type HighwayBiomeId =
+  | 'haunted_pines'
+  | 'crimson_canyon'
+  | 'toxic_bayou'
+  | 'neon_graveyard'
+  | 'frostbite_pass';
+
+export interface OffRampHudInfo {
+  side: -1 | 1;
+  targetBiome: HighwayBiomeId;
+  targetRoadName: string;
+  targetZoneName: string;
+  targetColor: string;
+  distanceAhead: number;
+  aligned: boolean;
+}
+
 export interface CaptiveHudInfo {
   riderId: RiderId;
   riderName: string;
   poolNumber: string;
+  exclusiveRoute?: HighwayBiomeId;
   hpFrac: number; // 0..1
   distanceAhead: number; // meters (+ ahead, - behind)
   canLeapToBreak: boolean;
+}
+
+export type DreadSpendId = 'crash_shield' | 'speed_burst' | 'cage_break';
+
+export const DREAD_SPEND_COSTS: Record<DreadSpendId, number> = {
+  crash_shield: 120,
+  speed_burst: 80,
+  cage_break: 200,
+};
+
+export interface BossChaseHudInfo {
+  name: string;
+  distanceAhead: number;
+  timeRemainingSec: number;
+  timeRemainingFrac: number;
+  alreadyUnlocked: boolean;
 }
 
 export interface HudSnapshot {
@@ -266,8 +302,14 @@ export interface HudSnapshot {
   combo: number;
   bestCombo: number;
   comboTimerFrac: number;
+  nearMissStreak: number;
+  bestNearMissStreak: number;
+  nearMissMultiplier: number;
   hp: number;
   maxHp: number;
+  crashShieldActive: boolean;
+  speedBurstActive: boolean;
+  speedBurstFrac: number;
   damageFlash: number;
   mph: number;
   nitroFrac: number;
@@ -280,6 +322,7 @@ export interface HudSnapshot {
   inDarkness: boolean;
   inSpotlightWarning: boolean;
   captiveTruck: CaptiveHudInfo | null;
+  bossChase: BossChaseHudInfo | null;
   rescuedThisRun: RiderId[];
   signatureName: string;
   signatureReadyFrac: number;
@@ -288,6 +331,12 @@ export interface HudSnapshot {
   wantedStars: number; // 0..5
   wantedHeatFrac: number; // 0..1 progress to next star
   policeChasingCount: number;
+  currentRoadName: string;
+  currentZoneName: string;
+  currentRoadColor: string;
+  offRampAhead: OffRampHudInfo | null;
+  biomeTransitionFlash: number;
+  biomeTransitionColor: string;
   statusToast: string | null;
   callouts: FloatingCallout[];
 }
@@ -299,6 +348,7 @@ export interface RunSummaryData {
   propsTriggered: number;
   rescuedRiders: RiderId[];
   bestCombo: number;
+  bestNearMissStreak: number;
   maxMph: number;
   distanceMiles: number;
   endedByDefeat: boolean;

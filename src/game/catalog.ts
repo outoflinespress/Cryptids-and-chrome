@@ -3,6 +3,7 @@ import {
   ComputedStats,
   CosmeticDef,
   EquippedLoadout,
+  HighwayBiomeId,
   MonsterArchetype,
   PartDef,
   PlayerSave,
@@ -10,6 +11,35 @@ import {
   ScareMechanicDef,
   ScareMechanicId,
 } from './types';
+
+export const ROUTE_META: Record<
+  HighwayBiomeId,
+  { roadName: string; zoneName: string; color: string }
+> = {
+  haunted_pines: { roadName: 'Route 666', zoneName: 'Haunted Pines', color: '#ff7a29' },
+  crimson_canyon: { roadName: "Devil's Mesa", zoneName: 'Crimson Canyon', color: '#ff453a' },
+  toxic_bayou: { roadName: 'Banshee Causeway', zoneName: 'Toxic Bayou', color: '#22ff88' },
+  neon_graveyard: { roadName: 'Crypt Bypass', zoneName: 'Neon Graveyard', color: '#d946ef' },
+  frostbite_pass: { roadName: 'Krampus Ridge', zoneName: 'Frostbite Pass', color: '#38bdf8' },
+};
+
+export const EXCLUSIVE_ROUTE_BY_RIDER_ID: Partial<Record<string, HighwayBiomeId>> = {
+  // Haunted Pines
+  hodag: 'haunted_pines',
+  ozark_howler: 'haunted_pines',
+  // Crimson Canyon
+  jackalope: 'crimson_canyon',
+  anubis: 'crimson_canyon',
+  // Toxic Bayou
+  skunk_ape: 'toxic_bayou',
+  bunyip: 'toxic_bayou',
+  // Neon Graveyard
+  lich: 'neon_graveyard',
+  catrina: 'neon_graveyard',
+  // Frostbite Pass
+  krampus: 'frostbite_pass',
+  wendigo: 'frostbite_pass',
+};
 
 const FREE_PACK_SHEET =
   '/assets/aistudio/Free_pack_card___Pale_Rider__Bigfoot__Grim_Reaper__Nessie_201107e8.jpg';
@@ -1123,11 +1153,57 @@ function buildPoolRiders(
   }));
 }
 
+const THE_DEMON_RIDER: RiderDef = {
+  id: 'the_demon',
+  poolNumber: 'Boss Chase',
+  collection: 'boss',
+  name: 'The Demon',
+  epithet: 'Lord of the Midnight Asphalt',
+  origin: 'Highway Boss Chase Legend',
+  backstory:
+    'A towering obsidian-horned road sovereign that tears down the expressway in a wake of molten brimstone. No containment truck can hold it—only riders fearless enough to chase it down on the open highway earn its loyalty.',
+  cost: 0,
+  archetype: 'horned_fiend',
+  signatureName: 'Infernal Judgment',
+  signatureDesc:
+    'Unleashes a volcanic brimstone shockwave across every lane that melts patrol shields and sends motorists spinning in pure terror.',
+  signatureCooldown: 5.8,
+  signatureColor: '#FF2A54',
+  passiveName: 'Hellfire Sovereign',
+  passiveDesc:
+    '+12% top highway speed, +25% Dread multiplier, +1 Integrity plate, and extended Nitro burn.',
+  accentColor: '#FF2A54',
+  bodyColor: '#2A0810',
+  secondaryColor: '#7A0A1E',
+  eyeColor: '#FFD166',
+  bossExclusive: true,
+  art: {
+    sheet: 'boss://the_demon',
+    sheetW: 400,
+    sheetH: 480,
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 480,
+  },
+  bonuses: {
+    speedMult: 1.12,
+    dreadMult: 1.25,
+    maxHpBonus: 1,
+    nitroDurationMult: 1.25,
+    scareRadiusMult: 1.15,
+  },
+};
+
 export const RIDERS: RiderDef[] = [
   ...FREE_PACK_RIDERS,
   ...buildPoolRiders(POOL_1_SEEDS, POOL_CARD_1, 'pool1'),
   ...buildPoolRiders(POOL_2_SEEDS, POOL_CARD_2, 'pool2'),
-];
+  THE_DEMON_RIDER,
+].map((r) => ({
+  ...r,
+  exclusiveRoute: EXCLUSIVE_ROUTE_BY_RIDER_ID[r.id],
+}));
 
 export const BIKES: BikeDef[] = [
   {

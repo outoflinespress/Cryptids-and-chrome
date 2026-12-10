@@ -301,6 +301,10 @@ export function getRider3DRenderTexture(
     url = RIDER_3D_ASSETS.nessie;
     isWide = true;
     isBespoke = true;
+  } else if (rider.id === 'krampus') {
+    url = RIDER_3D_ASSETS.cryptid_chopper;
+    isBespoke = true;
+    bgThreshold = 226;
   } else {
     // Archetype-matched 3D rear-chase render for the other 45 Pool monsters
     switch (rider.archetype) {
@@ -383,23 +387,21 @@ export function getExactMonsterStandeeTexture(
 ): { texture: THREE.CanvasTexture; aspect: number } {
   const isWide = rider.collection === 'free';
   const aspect =
-    mode === 'on_foot'
-      ? isWide
-        ? 1.12
-        : 0.78
-      : mode === 'captive'
+    mode === 'captive'
+      ? 0.9
+      : mode === 'on_foot'
         ? isWide
-          ? 1.25
-          : 0.72
+          ? 1.12
+          : 0.78
         : isWide
           ? 1.55
           : 0.68;
 
-  const key = `${rider.id}|${mode}`;
+  const key = `${rider.id}|${mode}|v2`;
   const cached = monsterStandeeCache.get(key);
   if (cached) return { texture: cached, aspect };
 
-  const cw = isWide ? 680 : 480;
+  const cw = mode === 'captive' ? 560 : isWide ? 680 : 480;
   const ch = Math.round(cw / aspect);
   const canvas = document.createElement('canvas');
   canvas.width = cw;
@@ -408,22 +410,204 @@ export function getExactMonsterStandeeTexture(
   const drawPlaceholder = () => {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, cw, ch);
-    ctx.fillStyle = '#181422';
-    ctx.fillRect(16, 16, cw - 32, ch - 32);
+    ctx.fillStyle = '#f3ebd8';
+    ctx.fillRect(10, 10, cw - 20, ch - 20);
     ctx.strokeStyle = rider.accentColor;
     ctx.lineWidth = 8;
-    ctx.strokeRect(16, 16, cw - 32, ch - 32);
+    ctx.strokeRect(10, 10, cw - 20, ch - 20);
+    if (mode === 'captive') {
+      ctx.fillStyle = '#0a0c12';
+      ctx.fillRect(10, ch - 84, cw - 20, 74);
+      ctx.fillStyle = '#8cff2e';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rider.name.toUpperCase(), cw * 0.5, ch - 46);
+    }
   };
   drawPlaceholder();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   monsterStandeeCache.set(key, tex);
+
+  if (rider.bossExclusive) {
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(
+      cw * 0.5,
+      ch * 0.42,
+      20,
+      cw * 0.5,
+      ch * 0.42,
+      cw * 0.62,
+    );
+    grad.addColorStop(0, '#ff4500');
+    grad.addColorStop(0.55, '#8a091f');
+    grad.addColorStop(1, '#120408');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.strokeStyle = '#ff2a54';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, cw - 16, ch - 16);
+
+    ctx.fillStyle = '#120509';
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.35, ch * 0.36);
+    ctx.quadraticCurveTo(cw * 0.14, ch * 0.28, cw * 0.18, ch * 0.08);
+    ctx.quadraticCurveTo(cw * 0.28, ch * 0.2, cw * 0.41, ch * 0.27);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.65, ch * 0.36);
+    ctx.quadraticCurveTo(cw * 0.86, ch * 0.28, cw * 0.82, ch * 0.08);
+    ctx.quadraticCurveTo(cw * 0.72, ch * 0.2, cw * 0.59, ch * 0.27);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#2a0710';
+    ctx.strokeStyle = '#ff2a54';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.32, ch * 0.32);
+    ctx.lineTo(cw * 0.5, ch * 0.24);
+    ctx.lineTo(cw * 0.68, ch * 0.32);
+    ctx.lineTo(cw * 0.7, ch * 0.56);
+    ctx.lineTo(cw * 0.5, ch * 0.72);
+    ctx.lineTo(cw * 0.3, ch * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.36, ch * 0.44);
+    ctx.lineTo(cw * 0.48, ch * 0.48);
+    ctx.lineTo(cw * 0.39, ch * 0.51);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.64, ch * 0.44);
+    ctx.lineTo(cw * 0.52, ch * 0.48);
+    ctx.lineTo(cw * 0.61, ch * 0.51);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#090306';
+    ctx.fillRect(14, ch - 86, cw - 28, 72);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = '900 40px "Big Shoulders Display", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('THE DEMON', cw * 0.5, ch - 50);
+
+    tex.needsUpdate = true;
+    return { texture: tex, aspect };
+  }
 
   loadImageCached(rider.art.sheet)
     .then((img) => {
       const ctx = canvas.getContext('2d')!;
       ctx.clearRect(0, 0, cw, ch);
+
+      // Normalize crop coords against actual loaded image dimensions
+      const scaleX = img.naturalWidth / Math.max(1, rider.art.sheetW);
+      const scaleY = img.naturalHeight / Math.max(1, rider.art.sheetH);
+      let sx = rider.art.x * scaleX;
+      let sy = rider.art.y * scaleY;
+      let sw = rider.art.w * scaleX;
+      let sh = rider.art.h * scaleY;
+      if (rider.id === 'bigfoot') {
+        sh = Math.round(sh * 0.905); // Cleanly removes the black caption bar below Bigfoot
+      }
+
+      if (mode === 'captive') {
+        // Bold, bright, unmistakable monster illustration framed cleanly on the back of the truck!
+        const border = 12;
+        const nameStripH = 82;
+        const artX = border;
+        const artY = border;
+        const artW = cw - border * 2;
+        const artH = ch - border * 2 - nameStripH;
+
+        // Crisp dark outer ink frame + glowing accent border
+        ctx.fillStyle = '#07080d';
+        ctx.fillRect(0, 0, cw, ch);
+
+        // Bright warm-ivory poster backing so the monster ink artwork pops vividly at night!
+        ctx.fillStyle = '#f6efe0';
+        ctx.fillRect(artX, artY, artW, artH);
+
+        // Preserve true artwork aspect ratio (contain with slight 6% margin-trim zoom so monster fills frame!)
+        const trimX = sw * 0.03;
+        const trimY = sh * 0.02;
+        const csx = sx + trimX;
+        const csy = sy + trimY;
+        const csw = sw - trimX * 2;
+        const csh = sh - trimY * 2;
+
+        const srcAspect = csw / Math.max(1, csh);
+        const dstAspect = artW / Math.max(1, artH);
+        let drawW = artW;
+        let drawH = artH;
+        if (srcAspect > dstAspect) {
+          drawW = artW;
+          drawH = artW / srcAspect;
+        } else {
+          drawH = artH;
+          drawW = artH * srcAspect;
+        }
+        const drawX = artX + (artW - drawW) * 0.5;
+        const drawY = artY + (artH - drawH) * 0.5;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(artX, artY, artW, artH);
+        ctx.clip();
+        ctx.drawImage(img, csx, csy, csw, csh, drawX, drawY, drawW, drawH);
+
+        // Subtle accent corner glow frame without obscuring the monster
+        const edgeGrad = ctx.createRadialGradient(
+          cw * 0.5,
+          artY + artH * 0.48,
+          Math.min(artW, artH) * 0.42,
+          cw * 0.5,
+          artY + artH * 0.5,
+          Math.max(artW, artH) * 0.7,
+        );
+        edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        edgeGrad.addColorStop(1, 'rgba(12,14,22,0.22)');
+        ctx.fillStyle = edgeGrad;
+        ctx.fillRect(artX, artY, artW, artH);
+        ctx.restore();
+
+        // Bold high-contrast bottom nameplate banner
+        ctx.fillStyle = '#090b12';
+        ctx.fillRect(border, ch - border - nameStripH, cw - border * 2, nameStripH);
+        ctx.fillStyle = rider.accentColor;
+        ctx.fillRect(border, ch - border - nameStripH, cw - border * 2, 5);
+
+        ctx.fillStyle = '#8cff2e';
+        const label = rider.name.toUpperCase();
+        const fontSize = label.length > 15 ? 30 : 36;
+        ctx.font = `900 ${fontSize}px "Big Shoulders Display", Impact, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, cw * 0.5, ch - border - nameStripH * 0.5 + 3);
+
+        // Crisp neon outer rim
+        ctx.strokeStyle = rider.accentColor;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(4, 4, cw - 8, ch - 8);
+
+        tex.needsUpdate = true;
+        return;
+      }
 
       const pad = 22;
       const iw = cw - pad * 2;
@@ -486,16 +670,7 @@ export function getExactMonsterStandeeTexture(
       ctx.fillStyle = '#e7dcc4';
       ctx.fillRect(0, 0, cw, ch);
 
-      // Compute clean source crop (trim bottom caption strip on Bigfoot!)
-      let sx = rider.art.x;
-      let sy = rider.art.y;
-      let sw = rider.art.w;
-      let sh = rider.art.h;
-      if (rider.id === 'bigfoot') {
-        sh = Math.round(sh * 0.905); // Cleanly removes the black caption bar below Bigfoot
-      }
       if (mode === 'on_foot') {
-        // Zoom slightly tighter onto the monster character itself when leaping on foot!
         const zx = sw * 0.12;
         const zy = sh * 0.04;
         sx += zx;
@@ -504,13 +679,8 @@ export function getExactMonsterStandeeTexture(
         sh -= sh * 0.22;
       }
 
-      // Draw exact artwork with deep crisp comic ink contrast
-      ctx.filter = 'contrast(1.18) brightness(0.95)';
       ctx.drawImage(img, sx, sy, sw, sh, pad + 4, pad + 4, iw - 8, ih - 8);
-      ctx.filter = 'none';
 
-      // Subtle harvest-moon warm parchment & dark-horror edge multiply glaze
-      // (keeps 100% of linework crystal clear while harmonizing with the midnight forest!)
       ctx.globalCompositeOperation = 'multiply';
       const glaze = ctx.createRadialGradient(
         cw * 0.5,
@@ -527,7 +697,6 @@ export function getExactMonsterStandeeTexture(
       ctx.fillRect(0, 0, cw, ch);
       ctx.globalCompositeOperation = 'source-over';
 
-      // Subtle inner ink vignette frame
       const vig = ctx.createRadialGradient(
         cw * 0.5,
         ch * 0.5,
@@ -540,17 +709,6 @@ export function getExactMonsterStandeeTexture(
       vig.addColorStop(1, 'rgba(7,8,14,0.52)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, cw, ch);
-
-      // Subtle dark horror ink bottom strip with monster name on Captive Truck cage
-      if (mode === 'captive') {
-        ctx.fillStyle = 'rgba(10, 12, 18, 0.88)';
-        ctx.fillRect(0, ch - 66, cw, 66);
-        ctx.fillStyle = '#8cff2e';
-        ctx.font = 'bold 28px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(rider.name.toUpperCase(), cw * 0.5, ch - 34);
-      }
 
       ctx.restore();
 
