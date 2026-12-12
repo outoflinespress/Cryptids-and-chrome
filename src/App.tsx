@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Film,
   Gamepad2,
+  Info,
   Play,
   RotateCcw,
+  Settings,
   Trash2,
   Trophy,
   Truck,
@@ -19,6 +21,7 @@ import { MonsterArtwork } from './components/MonsterArtwork';
 import { MonsterRadioWidget } from './components/MonsterRadioWidget';
 import { MonsterTruckArtwork } from './components/MonsterTruckArtwork';
 import { RunResultsCard } from './components/RunResultsCard';
+import { CreditsModal, SettingsModal } from './components/TitleModals';
 import { soundEngine } from './game/audio';
 import {
   gamepadManager,
@@ -61,6 +64,7 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [titleModal, setTitleModal] = useState<'none' | 'settings' | 'credits'>('none');
   const [showTruckUnlockBanner, setShowTruckUnlockBanner] = useState(false);
   const [controllerInfo, setControllerInfo] = useState<ControllerInfo>(() =>
     gamepadManager.getInfo(),
@@ -73,6 +77,9 @@ export default function App() {
 
   const screenRef = useRef(screen);
   screenRef.current = screen;
+
+  const titleModalRef = useRef(titleModal);
+  titleModalRef.current = titleModal;
 
   const introPhaseRef = useRef(introPhase);
   introPhaseRef.current = introPhase;
@@ -213,6 +220,13 @@ export default function App() {
         if (justPressed.radioToggle) monsterRadio.togglePower();
 
         if (curScreen === 'TITLE') {
+          if (titleModalRef.current !== 'none') {
+            if (justPressed.back) {
+              soundEngine.playGarageClick();
+              setTitleModal('none');
+            }
+            return;
+          }
           if (justPressed.confirm || justPressed.pause) {
             menuActionsRef.current.startRun();
           } else if (justPressed.hijack) {
@@ -260,6 +274,7 @@ export default function App() {
   // Sync screen changes to engine
   const transitionScreen = useCallback((next: GameScreen) => {
     setConfirmReset(false);
+    setTitleModal('none');
     setScreen(next);
     engineRef.current?.setScreen(next);
   }, []);
@@ -269,6 +284,7 @@ export default function App() {
     monsterRadio.ensureStarted();
     setSummary(null);
     setConfirmReset(false);
+    setTitleModal('none');
     setScreen('PLAYING');
     engineRef.current?.startNewRun();
   }, []);
@@ -322,17 +338,22 @@ export default function App() {
     setMuted(nextMuted);
   }, []);
 
+  const performSaveReset = useCallback(() => {
+    const fresh = structuredClone(DEFAULT_SAVE);
+    persistSave(fresh);
+    setSave(fresh);
+    setConfirmReset(false);
+    setTitleModal('none');
+    transitionScreen('TITLE');
+  }, [transitionScreen]);
+
   const handleResetSave = useCallback(() => {
     if (!confirmReset) {
       setConfirmReset(true);
       return;
     }
-    const fresh = structuredClone(DEFAULT_SAVE);
-    persistSave(fresh);
-    setSave(fresh);
-    setConfirmReset(false);
-    transitionScreen('TITLE');
-  }, [confirmReset, transitionScreen]);
+    performSaveReset();
+  }, [confirmReset, performSaveReset]);
 
   // Global keyboard shortcuts (Enter/Space on Title, H to toggle dock, Esc to resume)
   useEffect(() => {
@@ -362,6 +383,14 @@ export default function App() {
       }
 
       if (screenRef.current === 'TITLE') {
+        if (titleModalRef.current !== 'none') {
+          if (e.code === 'Escape') {
+            e.preventDefault();
+            soundEngine.playGarageClick();
+            setTitleModal('none');
+          }
+          return;
+        }
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           handleStartRun();
@@ -414,17 +443,17 @@ export default function App() {
 
       {/* TITLE OVERLAY (No backdrop blur, open center/right to show live 3D monster on motorcycle) */}
       {screen === 'TITLE' && (
-        <div className="fixed inset-0 z-10 flex flex-col justify-between p-5 sm:p-8 pointer-events-none">
+        <div className="fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-8 pointer-events-none">
           {/* Top Bar */}
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4">
             {/* Bespoke SVG Title Lockup */}
-            <div className="max-w-lg pointer-events-auto">
-              <div className="font-mono text-[11px] font-bold tracking-[0.22em] uppercase text-[#ff7a29]">
+            <div className="w-full sm:max-w-lg pointer-events-auto">
+              <div className="font-mono text-[9px] sm:text-[11px] font-bold tracking-[0.11em] sm:tracking-[0.22em] uppercase text-[#ff7a29] leading-tight">
                 Out of Lines Press · 3D Midnight Highway Chase
               </div>
               <svg
                 viewBox="0 0 560 108"
-                className="w-full max-w-[460px] h-auto mt-1 drop-shadow-[0_4px_0_rgba(8,10,16,0.95)]"
+                className="w-full max-w-[310px] sm:max-w-[460px] h-auto mt-1 drop-shadow-[0_4px_0_rgba(8,10,16,0.95)]"
                 role="heading"
                 aria-level={1}
                 aria-label="Cryptids and Chrome: Halloween is Every Day"
@@ -469,8 +498,8 @@ export default function App() {
             </div>
 
             {/* Right Stats + Monster Radio + Mute */}
-            <div className="pointer-events-auto flex flex-col items-end gap-2">
-              <div className="flex items-center gap-2.5">
+            <div className="pointer-events-auto flex flex-col items-start sm:items-end gap-1.5 sm:gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2.5">
                 <div className="bg-[#0e111a]/90 border-2 border-[#2a3142] px-3.5 py-2 text-right hidden sm:block">
                   <div className="font-mono text-[10px] uppercase text-[#9aa3b2]">
                     Dread Bank · Roster
@@ -488,21 +517,43 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIntroPhase('PLAYING')}
-                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#ff7a29] px-3 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#d0d7e3] hover:text-[#f4efe6] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#ff7a29] px-2 py-1.5 sm:px-3 sm:py-2.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#d0d7e3] hover:text-[#f4efe6] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  <Film className="w-4 h-4 text-[#ff7a29] shrink-0" />
+                  <Film className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ff7a29] shrink-0" />
                   <span>Watch Intro</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playGarageClick();
+                    setTitleModal('settings');
+                  }}
+                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#ff7a29] px-2 py-1.5 sm:px-3 sm:py-2.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#d0d7e3] hover:text-[#f4efe6] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ff7a29] shrink-0" />
+                  <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playGarageClick();
+                    setTitleModal('credits');
+                  }}
+                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#ff7a29] px-2 py-1.5 sm:px-3 sm:py-2.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#d0d7e3] hover:text-[#f4efe6] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Info className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#8cff2e] shrink-0" />
+                  <span>Credits</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#8cff2e] p-2.5 transition-colors cursor-pointer"
+                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#8cff2e] p-1.5 sm:p-2.5 transition-colors cursor-pointer"
                 >
                   {muted ? (
-                    <VolumeX className="w-5 h-5 text-[#9aa3b2]" />
+                    <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-[#9aa3b2]" />
                   ) : (
-                    <Volume2 className="w-5 h-5 text-[#f4efe6]" />
+                    <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#f4efe6]" />
                   )}
                 </button>
               </div>
@@ -519,24 +570,24 @@ export default function App() {
           </div>
 
           {/* Left-Anchored Starter Switcher & Primary CTA */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="pointer-events-auto max-w-md space-y-3">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-2.5 sm:gap-4">
+            <div className="pointer-events-auto w-full sm:max-w-md space-y-2 sm:space-y-3">
               {/* Current Cryptid or Secret Monster Truck Preview Card */}
-              <div className="bg-[#0e111a]/92 border-2 border-[#2b3346] p-3 flex items-center gap-3.5 shadow-xl">
+              <div className="bg-[#0e111a]/92 border-2 border-[#2b3346] p-2.5 sm:p-3 flex items-center gap-2.5 sm:gap-3.5 shadow-xl">
                 {drivingSecretTruck ? (
                   <>
-                    <MonsterTruckArtwork className="w-24 h-20 shrink-0 border-2 border-[#ff7a29]" />
-                    <div className="min-w-0">
+                    <MonsterTruckArtwork className="w-20 h-16 sm:w-24 sm:h-20 shrink-0 border-2 border-[#ff7a29]" />
+                    <div className="min-w-0 flex-1">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#ffd166]">
                         100% Completion Reward · Ready to Drive
                       </div>
-                      <div className="font-display text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight truncate">
+                      <div className="font-display text-xl sm:text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
                         {SECRET_MONSTER_TRUCK.name}
                       </div>
-                      <div className="text-xs text-[#b8c1d1] truncate">
+                      <div className="text-xs text-[#b8c1d1] leading-snug whitespace-normal sm:truncate">
                         Signature [Q]: {SECRET_MONSTER_TRUCK.signatureName}
                       </div>
-                      <div className="text-[11px] text-[#ff9f54] truncate">
+                      <div className="text-[11px] text-[#ff9f54] leading-snug whitespace-normal sm:truncate">
                         Invincible · Shoves traffic &amp; obstacles aside
                       </div>
                     </div>
@@ -545,19 +596,19 @@ export default function App() {
                   <>
                     <MonsterArtwork
                       rider={activeRider}
-                      className="w-20 h-20 shrink-0 border-2 border-[#39435a]"
+                      className="w-16 h-20 sm:w-20 sm:h-20 shrink-0 border-2 border-[#39435a]"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#8cff2e]">
                         Ready to Ride · {activeBike.name}
                       </div>
-                      <div className="font-display text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
+                      <div className="font-display text-xl sm:text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
                         {activeRider.name}
                       </div>
-                      <div className="text-xs text-[#b8c1d1] truncate">
+                      <div className="text-xs text-[#b8c1d1] leading-snug whitespace-normal sm:truncate">
                         Signature [Q]: {activeRider.signatureName}
                       </div>
-                      <div className="text-[11px] text-[#8f99ad] truncate">
+                      <div className="text-[11px] text-[#8f99ad] leading-snug whitespace-normal sm:truncate">
                         Passive: {activeRider.passiveName}
                       </div>
                     </div>
@@ -626,13 +677,13 @@ export default function App() {
               </div>
 
               {/* Primary Buttons */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={handleStartRun}
-                  className="bg-[#ff5412] hover:bg-[#ff6d33] text-[#0c0e14] font-display text-2xl font-extrabold tracking-wider uppercase px-7 py-3 flex items-center gap-2 border-2 border-[#ffb08a] shadow-lg transition-colors cursor-pointer"
+                  className="bg-[#ff5412] hover:bg-[#ff6d33] text-[#0c0e14] font-display text-xl sm:text-2xl font-extrabold tracking-wider uppercase px-4 py-2 sm:px-7 sm:py-3 flex items-center gap-2 border-2 border-[#ffb08a] shadow-lg transition-colors cursor-pointer"
                 >
-                  <Play className="w-5 h-5 fill-current" />
+                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
                   <span>Hit the Highway</span>
                   {gpGlyphs && (
                     <span className="font-mono text-xs font-extrabold bg-[#0c0e14] text-[#ffb08a] px-1.5 py-0.5">
@@ -647,17 +698,17 @@ export default function App() {
                     soundEngine.playGarageClick();
                     transitionScreen('GARAGE');
                   }}
-                  className="bg-[#121622]/95 hover:bg-[#1c2336] text-[#f4efe6] font-display text-xl font-bold tracking-wider uppercase px-5 py-3 flex items-center gap-2 border-2 border-[#343e56] hover:border-[#ff7a29] transition-colors cursor-pointer"
+                  className="bg-[#121622]/95 hover:bg-[#1c2336] text-[#f4efe6] font-display text-lg sm:text-xl font-bold tracking-wider uppercase px-3.5 py-2 sm:px-5 sm:py-3 flex items-center gap-2 border-2 border-[#343e56] hover:border-[#ff7a29] transition-colors cursor-pointer"
                 >
                   <Wrench className="w-4 h-4 text-[#ff7a29]" />
-                  <span>Garage &amp; 51 Monsters</span>
+                  <span>Garage &amp; {RIDERS.length} Monsters</span>
                   {gpGlyphs && (
                     <span className="font-mono text-xs font-bold bg-[#0b0e16] text-[#ff7a29] border border-[#343e56] px-1.5 py-0.5">
                       {gpGlyphs.hijack}
                     </span>
                   )}
                   {affordableCount > 0 && (
-                    <span className="font-mono text-[11px] font-bold bg-[#8cff2e] text-[#0b0e18] px-2 py-0.5">
+                    <span className="font-mono text-[10px] sm:text-[11px] font-bold bg-[#8cff2e] text-[#0b0e18] px-1.5 sm:px-2 py-0.5">
                       {affordableCount}{' '}
                       {affordableCount === 1 ? 'Upgrade Ready' : 'Upgrades Ready'}
                     </span>
@@ -667,7 +718,7 @@ export default function App() {
             </div>
 
             {/* Bottom Right Compact Control Strip */}
-            <div className="bg-[#0e111a]/90 border border-[#2a3142] px-3.5 py-2 text-[11px] font-mono text-[#b4bdce] max-w-xl">
+            <div className="bg-[#0e111a]/90 border border-[#2a3142] px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-[10px] sm:text-[11px] font-mono text-[#b4bdce] max-w-xl leading-snug">
               {gpGlyphs
                 ? `L-Stick / D-Pad Steer · ${gpGlyphs.gas} Gas · ${gpGlyphs.brake} Brake · ${gpGlyphs.scare} Scare · ${gpGlyphs.prevScare}/${gpGlyphs.nextScare} Switch Scare · ${gpGlyphs.signature} Signature · ${gpGlyphs.hijack} Hijack / Rescue · ${gpGlyphs.nitro} Nitro · ${gpGlyphs.pause} Pause`
                 : 'Drag Road / A-D / L-Stick Steer · W-S / R2-L2 Speed · Space / ✕ Scare · Q / □ Signature · F / △ Hijack · Shift / ○ Nitro · PS & Gamepad Ready'}
@@ -822,7 +873,25 @@ export default function App() {
             transitionScreen('GARAGE');
           }}
           onPlayAgain={handleStartRun}
+          onBackToTitle={() => {
+            soundEngine.playGarageClick();
+            setSummary(null);
+            transitionScreen('TITLE');
+          }}
         />
+      )}
+
+      {/* TITLE SCREEN SETTINGS & CREDITS MODALS */}
+      {screen === 'TITLE' && titleModal === 'settings' && (
+        <SettingsModal
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onResetSaveConfirmed={performSaveReset}
+          onClose={() => setTitleModal('none')}
+        />
+      )}
+      {screen === 'TITLE' && titleModal === 'credits' && (
+        <CreditsModal onClose={() => setTitleModal('none')} />
       )}
 
       {/* 100% ROSTER COMPLETION CELEBRATION BANNER (BIGFOOT'S MONSTER TRUCK) */}

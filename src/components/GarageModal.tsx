@@ -64,6 +64,7 @@ export function GarageModal({
   const [tab, setTab] = useState<GarageTab>('riders');
   const [riderFilter, setRiderFilter] = useState<RiderFilter>('all');
   const [search, setSearch] = useState('');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [inspectedRiderId, setInspectedRiderId] = useState<RiderId>(() =>
     save.unlockedSecretTruck && save.equipped.driveSecretTruck
       ? SECRET_MONSTER_TRUCK_ID
@@ -293,12 +294,12 @@ export function GarageModal({
       {/* Right-side Garage Workshop Panel */}
       <div className="pointer-events-auto w-full lg:w-[680px] xl:w-[740px] h-full bg-[#10131d]/96 border-l-2 border-[#2d3548] flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b-2 border-[#262d3f] bg-[#141824] flex items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-none">
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 border-b-2 border-[#262d3f] bg-[#141824] flex items-center justify-between gap-2 sm:gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-none truncate">
               Midnight Chop Shop &amp; Roster
             </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono text-[#9aa3b2] tabular-nums">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 text-[10px] sm:text-xs font-mono text-[#9aa3b2] tabular-nums">
               <span>Top {stats.mphMax} MPH</span>
               <span className="text-[#454f66]">·</span>
               <span className={drivingSecretTruck ? 'text-[#ffd166] font-bold' : undefined}>
@@ -308,43 +309,43 @@ export function GarageModal({
               <span>
                 Dread ×{stats.dreadMultiplier.toFixed(2)}
               </span>
-              <span className="text-[#454f66]">·</span>
-              <span>
+              <span className="text-[#454f66] hidden sm:inline">·</span>
+              <span className="hidden sm:inline">
                 Reach +{Math.round(stats.scareRadiusBonus)}m
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="bg-[#0b0e16] border-2 border-[#ff7a29]/60 px-3 py-1.5 text-right">
-              <div className="text-[10px] font-mono uppercase text-[#9aa3b2] leading-none">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="bg-[#0b0e16] border-2 border-[#ff7a29]/60 px-2 py-1 sm:px-3 sm:py-1.5 text-right">
+              <div className="text-[9px] sm:text-[10px] font-mono uppercase text-[#9aa3b2] leading-none">
                 Dread Bank
               </div>
-              <div className="font-mono text-lg font-bold text-[#ff7a29] tabular-nums leading-tight">
+              <div className="font-mono text-sm sm:text-lg font-bold text-[#ff7a29] tabular-nums leading-tight">
                 {save.dread.toLocaleString()}
               </div>
             </div>
             <button
               type="button"
               onClick={onPlayNow}
-              className="bg-[#ff5412] hover:bg-[#ff6c30] text-[#0c0e14] font-display text-lg font-extrabold tracking-wider uppercase px-4 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="bg-[#ff5412] hover:bg-[#ff6c30] text-[#0c0e14] font-display text-base sm:text-lg font-extrabold tracking-wider uppercase px-3 py-1.5 sm:px-4 sm:py-2 flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
               <span>Ride</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Garage"
-              className="bg-[#1b2030] hover:bg-[#262d42] border border-[#343d54] text-[#f4efe6] p-2.5 transition-colors cursor-pointer"
+              className="bg-[#1b2030] hover:bg-[#262d42] border border-[#343d54] text-[#f4efe6] p-2 sm:p-2.5 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* 5 Tabs */}
-        <div className="px-4 sm:px-5 pt-2.5 bg-[#121622] border-b border-[#262d3f] flex items-center gap-1 overflow-x-auto">
+        {/* 5 Tabs (wraps cleanly on portrait so every tab stays visible and tappable; single row on landscape sm+) */}
+        <div className="px-2.5 sm:px-5 pt-2 sm:pt-2.5 bg-[#121622] border-b border-[#262d3f] flex flex-wrap sm:flex-nowrap items-center gap-1 sm:overflow-x-auto">
           {(
             [
               {
@@ -367,14 +368,15 @@ export function GarageModal({
                 onClick={() => {
                   soundEngine.playGarageClick();
                   setTab(t.id);
+                  setMobileDetailOpen(false);
                 }}
-                className={`px-3 py-2 font-display text-base tracking-wide uppercase flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2 py-1.5 sm:px-3 sm:py-2 font-display text-xs sm:text-base tracking-wide uppercase flex items-center gap-1 sm:gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'border-[#ff7a29] text-[#f4efe6] bg-[#1a2030]'
                     : 'border-transparent text-[#8f99ad] hover:text-[#f4efe6]'
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>{t.label}</span>
               </button>
             );
@@ -382,7 +384,7 @@ export function GarageModal({
         </div>
 
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto ink-scroll p-4 sm:p-5">
+        <div className="flex-1 overflow-y-auto ink-scroll p-3 sm:p-5">
           {/* TAB 1: ALL 51 COLORING-BOOK MONSTERS + 100% COMPLETION SECRET TRUCK */}
           {tab === 'riders' && (
             <div className="space-y-4">
@@ -626,7 +628,7 @@ export function GarageModal({
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search all 51 cryptids by name, folklore, or pool #..."
+                    placeholder={`Search all ${RIDERS.length} cryptids by name, folklore, or pool #...`}
                     className="w-full bg-[#141824] border border-[#2f3649] focus:border-[#ff7a29] outline-none pl-8 pr-3 py-1.5 text-xs text-[#f4efe6] placeholder:text-[#6f788c]"
                   />
                 </div>
@@ -657,132 +659,376 @@ export function GarageModal({
                 </div>
               </div>
 
-              {/* 51-Monster Grid + Secret 100% Completion Monster Truck */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                {/* Bigfoot's Secret 100% Completion Monster Truck Card (alongside the cryptids) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playGarageClick();
-                    setInspectedRiderId(SECRET_MONSTER_TRUCK_ID);
-                    if (save.unlockedSecretTruck) handleEquipSecretTruck();
-                  }}
-                  className={`col-span-2 sm:col-span-3 md:col-span-4 text-left border-2 p-2.5 transition-colors cursor-pointer bg-[#141722] hover:bg-[#1c2132] flex flex-col sm:flex-row sm:items-center gap-3 ${
-                    drivingSecretTruck
-                      ? 'border-[#8cff2e]'
-                      : inspectingSecretTruck
-                        ? 'border-[#ff7a29]'
-                        : 'border-[#ff7a29]/55'
-                  }`}
-                >
-                  <MonsterTruckArtwork
-                    locked={!save.unlockedSecretTruck}
-                    className="w-full sm:w-48 h-28 shrink-0 border border-[#2f384e]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Trophy className="w-4 h-4 text-[#ffd166] shrink-0" />
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#ffd166]">
-                          100% Completion Reward
-                        </span>
-                      </div>
-                      {drivingSecretTruck ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[#8cff2e]">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Equipped</span>
-                        </span>
-                      ) : save.unlockedSecretTruck ? (
-                        <span className="font-mono text-[11px] font-bold uppercase text-[#ff7a29]">
-                          Click to Drive
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[#9aa3b2] tabular-nums">
-                          <Lock className="w-3 h-3 text-[#ff7a29]" />
-                          <span>
-                            {save.unlockedRiders.length}/{RIDERS.length} Cryptids
-                          </span>
-                        </span>
-                      )}
-                    </div>
+              {/* Monster Grid + Secret 100% Completion Monster Truck */}
+              {(() => {
+                const isSearching = search.trim().length > 0;
+                const showSecretTruckCard =
+                  !isSearching &&
+                  (riderFilter === 'all' ||
+                    (riderFilter === 'unlocked' && save.unlockedSecretTruck));
 
-                    <div className="mt-1 font-display text-xl sm:text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
-                      {SECRET_MONSTER_TRUCK.name}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[#c5ccd9]">
-                      {save.unlockedSecretTruck
-                        ? "Bigfoot's invincible monster truck — plows through traffic, barriers, and obstacles with zero damage."
-                        : SECRET_MONSTER_TRUCK.lockedHint}
-                    </div>
-                  </div>
-                </button>
-
-                {filteredRiders.map((r) => {
-                  const unlocked = save.unlockedRiders.includes(r.id);
-                  const equipped = !drivingSecretTruck && save.equipped.rider === r.id;
-                  const inspected = inspectedRiderId === r.id;
-
+                if (filteredRiders.length === 0 && !showSecretTruckCard) {
                   return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playGarageClick();
-                        setInspectedRiderId(r.id);
-                        if (unlocked) handleEquipRider(r.id);
-                      }}
-                      className={`text-left border-2 p-1.5 transition-colors cursor-pointer bg-[#161a26] hover:bg-[#1e2436] ${
-                        equipped
-                          ? 'border-[#8cff2e]'
-                          : inspected
-                            ? 'border-[#ff7a29]'
-                            : 'border-[#293042]'
-                      }`}
-                    >
-                      <MonsterArtwork
-                        rider={r}
-                        locked={!unlocked}
-                        className="w-full h-60 border border-[#2a3142]"
-                      />
-                      <div className="mt-1.5 flex items-center justify-between gap-1">
-                        <span className="font-display text-sm tracking-wide uppercase text-[#f4efe6] truncate">
-                          {r.name}
-                        </span>
-                        {equipped ? (
-                          <Check className="w-3.5 h-3.5 text-[#8cff2e] shrink-0" />
-                        ) : !unlocked ? (
-                          <Lock className="w-3 h-3 text-[#ff7a29] shrink-0" />
-                        ) : null}
+                    <div className="bg-[#141824] border-2 border-[#2a3142] px-4 py-10 text-center space-y-2.5">
+                      <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-[#f4efe6]">
+                        No cryptids found
                       </div>
-                      <div className="text-[10px] font-mono text-[#8b94a7] truncate">
-                        {r.poolNumber} ·{' '}
-                        {unlocked
-                          ? 'Playable'
-                          : r.bossExclusive
-                            ? 'Catch to Unlock'
-                            : `${r.cost} Dread`}
-                      </div>
-                      {r.bossExclusive && (
-                        <div className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide text-[#ff2a54] truncate">
-                          <Flame className="w-3 h-3 shrink-0" />
-                          <span className="truncate">Boss Chase</span>
-                        </div>
-                      )}
-                      {r.exclusiveRoute && (
-                        <div
-                          className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide truncate"
-                          style={{ color: ROUTE_META[r.exclusiveRoute].color }}
+                      <p className="font-mono text-xs text-[#9aa3b2]">
+                        {isSearching
+                          ? `No monsters match "${search.trim()}".`
+                          : 'No cryptids match this filter yet.'}
+                      </p>
+                      {isSearching && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playGarageClick();
+                            setSearch('');
+                          }}
+                          className="mt-1 px-4 py-1.5 bg-[#ff7a29] hover:bg-[#ff944d] text-[#0c0e14] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
                         >
-                          <Signpost className="w-3 h-3 shrink-0" />
-                          <span className="truncate">
-                            {ROUTE_META[r.exclusiveRoute].zoneName}
-                          </span>
-                        </div>
+                          Clear Search
+                        </button>
                       )}
-                    </button>
+                    </div>
                   );
-                })}
-              </div>
+                }
+
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                    {/* Bigfoot's Secret 100% Completion Monster Truck Card (All view, or Unlocked only once earned; never in search) */}
+                    {showSecretTruckCard && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playGarageClick();
+                          setInspectedRiderId(SECRET_MONSTER_TRUCK_ID);
+                          setMobileDetailOpen(true);
+                          if (save.unlockedSecretTruck) handleEquipSecretTruck();
+                        }}
+                        className={`col-span-2 sm:col-span-3 md:col-span-4 text-left border-2 p-2.5 transition-colors cursor-pointer bg-[#141722] hover:bg-[#1c2132] flex flex-col sm:flex-row sm:items-center gap-3 ${
+                          drivingSecretTruck
+                            ? 'border-[#8cff2e]'
+                            : inspectingSecretTruck
+                              ? 'border-[#ff7a29]'
+                              : 'border-[#ff7a29]/55'
+                        }`}
+                      >
+                        <MonsterTruckArtwork
+                          locked={!save.unlockedSecretTruck}
+                          className="w-full sm:w-48 h-28 shrink-0 border border-[#2f384e]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Trophy className="w-4 h-4 text-[#ffd166] shrink-0" />
+                              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#ffd166]">
+                                100% Completion Reward
+                              </span>
+                            </div>
+                            {drivingSecretTruck ? (
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[#8cff2e]">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Equipped</span>
+                              </span>
+                            ) : save.unlockedSecretTruck ? (
+                              <span className="font-mono text-[11px] font-bold uppercase text-[#ff7a29]">
+                                Click to Drive
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase text-[#9aa3b2] tabular-nums">
+                                <Lock className="w-3 h-3 text-[#ff7a29]" />
+                                <span>
+                                  {save.unlockedRiders.length}/{RIDERS.length} Cryptids
+                                </span>
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1 font-display text-xl sm:text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
+                            {SECRET_MONSTER_TRUCK.name}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#c5ccd9]">
+                            {save.unlockedSecretTruck
+                              ? "Bigfoot's invincible monster truck — plows through traffic, barriers, and obstacles with zero damage."
+                              : SECRET_MONSTER_TRUCK.lockedHint}
+                          </div>
+                        </div>
+                      </button>
+                    )}
+
+                    {filteredRiders.map((r) => {
+                      const unlocked = save.unlockedRiders.includes(r.id);
+                      const equipped = !drivingSecretTruck && save.equipped.rider === r.id;
+                      const inspected = inspectedRiderId === r.id;
+
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playGarageClick();
+                            setInspectedRiderId(r.id);
+                            setMobileDetailOpen(true);
+                            if (unlocked) handleEquipRider(r.id);
+                          }}
+                          className={`text-left border-2 p-1.5 transition-colors cursor-pointer bg-[#161a26] hover:bg-[#1e2436] ${
+                            equipped
+                              ? 'border-[#8cff2e]'
+                              : inspected
+                                ? 'border-[#ff7a29]'
+                                : 'border-[#293042]'
+                          }`}
+                        >
+                          <MonsterArtwork
+                            rider={r}
+                            locked={!unlocked}
+                            className="w-full h-60 border border-[#2a3142]"
+                          />
+                          <div className="mt-1.5 flex items-center justify-between gap-1">
+                            <span className="font-display text-sm tracking-wide uppercase text-[#f4efe6] truncate">
+                              {r.name}
+                            </span>
+                            {equipped ? (
+                              <Check className="w-3.5 h-3.5 text-[#8cff2e] shrink-0" />
+                            ) : !unlocked ? (
+                              <Lock className="w-3 h-3 text-[#ff7a29] shrink-0" />
+                            ) : null}
+                          </div>
+                          <div className="text-[10px] font-mono text-[#8b94a7] truncate">
+                            {r.poolNumber} ·{' '}
+                            {unlocked
+                              ? 'Playable'
+                              : r.bossExclusive
+                                ? 'Catch to Unlock'
+                                : `${r.cost} Dread`}
+                          </div>
+                          {r.bossExclusive && (
+                            <div className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide text-[#ff2a54] truncate">
+                              <Flame className="w-3 h-3 shrink-0" />
+                              <span className="truncate">Boss Chase</span>
+                            </div>
+                          )}
+                          {r.exclusiveRoute && (
+                            <div
+                              className="mt-1 flex items-center gap-1 text-[10px] font-mono font-bold tracking-wide truncate"
+                              style={{ color: ROUTE_META[r.exclusiveRoute].color }}
+                            >
+                              <Signpost className="w-3 h-3 shrink-0" />
+                              <span className="truncate">
+                                {ROUTE_META[r.exclusiveRoute].zoneName}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* PORTRAIT SELECTED CRYPTID / TRUCK DETAIL DRAWER (keeps selected card visible in-viewport after tapping on phones) */}
+              {mobileDetailOpen && (
+                <div className="fixed inset-0 z-30 sm:hidden flex flex-col justify-end">
+                  <button
+                    type="button"
+                    aria-label="Close Selected Details"
+                    onClick={() => setMobileDetailOpen(false)}
+                    className="flex-1 bg-[#080a12]/70 cursor-pointer"
+                  />
+                  <div className="bg-[#10131d] border-t-2 border-[#ff7a29] p-3.5 max-h-[78dvh] overflow-y-auto ink-scroll shadow-[0_-16px_40px_rgba(0,0,0,0.9)] space-y-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#262d3f] pb-2">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#ff7a29]">
+                        {inspectingSecretTruck ? '100% Completion Reward' : 'Selected Cryptid'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMobileDetailOpen(false)}
+                        className="bg-[#1b2030] border border-[#343d54] text-[#f4efe6] px-2.5 py-1 font-mono text-[11px] uppercase flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Done</span>
+                      </button>
+                    </div>
+
+                    {inspectingSecretTruck ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-3">
+                          <MonsterTruckArtwork
+                            locked={!save.unlockedSecretTruck}
+                            className="w-28 h-20 shrink-0 border-2 border-[#ff7a29]/70"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <h3 className="font-display text-2xl font-extrabold uppercase text-[#f4efe6] leading-tight">
+                              {SECRET_MONSTER_TRUCK.name}
+                            </h3>
+                            <div className="text-xs text-[#ffd166]">
+                              {SECRET_MONSTER_TRUCK.epithet}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#9aa3b2] mt-0.5">
+                              {save.unlockedSecretTruck
+                                ? 'Unlocked · Invincible'
+                                : `${save.unlockedRiders.length}/${RIDERS.length} Cryptids`}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[#cfd5e2] leading-relaxed">
+                          {save.unlockedSecretTruck
+                            ? SECRET_MONSTER_TRUCK.backstory
+                            : SECRET_MONSTER_TRUCK.lockedHint}
+                        </p>
+                        {save.unlockedSecretTruck ? (
+                          <button
+                            type="button"
+                            onClick={handleEquipSecretTruck}
+                            disabled={drivingSecretTruck}
+                            className={`w-full py-2 font-display text-lg tracking-wider uppercase font-bold ${
+                              drivingSecretTruck
+                                ? 'bg-[#232b3d] text-[#ffd166] border border-[#ffd166]/60'
+                                : 'bg-[#ff7a29] text-[#0c0e14] cursor-pointer'
+                            }`}
+                          >
+                            {drivingSecretTruck ? 'Currently Driving' : 'Drive Truck'}
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-2 bg-[#1a1510] border border-[#ff7a29]/60 px-3 py-2 text-xs text-[#ffd166]">
+                            <Lock className="w-4 h-4 text-[#ff7a29] shrink-0" />
+                            <span>{SECRET_MONSTER_TRUCK.lockedHint}</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex items-start gap-3">
+                          <MonsterArtwork
+                            rider={inspectedRider}
+                            locked={!inspectedUnlocked}
+                            className="w-24 h-40 shrink-0 border-2 border-[#2e3547]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <h3 className="font-display text-2xl font-extrabold uppercase text-[#f4efe6] leading-tight">
+                              {inspectedRider.name}
+                            </h3>
+                            <div className="text-xs text-[#9aa3b2] mt-0.5">
+                              {inspectedRider.epithet} · {inspectedRider.origin}
+                            </div>
+                            <div className="mt-1 font-mono text-[11px] text-[#c9d0dc]">
+                              {inspectedRider.poolNumber} ·{' '}
+                              <span
+                                style={{
+                                  color: inspectedUnlocked
+                                    ? '#8cff2e'
+                                    : inspectedRider.bossExclusive
+                                      ? '#ff2a54'
+                                      : '#ff7a29',
+                                }}
+                              >
+                                {inspectedUnlocked
+                                  ? inspectedRescued
+                                    ? inspectedRider.bossExclusive
+                                      ? 'Caught'
+                                      : 'Rescued'
+                                    : 'Unlocked'
+                                  : inspectedRider.bossExclusive
+                                    ? 'Boss Chase'
+                                    : 'Captive'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#cfd5e2] mt-1.5 leading-snug">
+                              {inspectedRider.backstory}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-1.5">
+                          <div className="bg-[#121622] border border-[#2a3142] p-2">
+                            <div
+                              className="text-[10px] font-mono uppercase font-bold"
+                              style={{ color: inspectedRider.signatureColor }}
+                            >
+                              Signature Scare [Q] · {inspectedRider.signatureName}
+                            </div>
+                            <div className="text-[11px] text-[#bfc6d4] mt-0.5 leading-snug">
+                              {inspectedRider.signatureDesc}
+                            </div>
+                          </div>
+                          <div className="bg-[#121622] border border-[#2a3142] p-2">
+                            <div className="text-[10px] font-mono uppercase font-bold text-[#8cff2e]">
+                              Passive · {inspectedRider.passiveName}
+                            </div>
+                            <div className="text-[11px] text-[#bfc6d4] mt-0.5 leading-snug">
+                              {inspectedRider.passiveDesc}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          {inspectedUnlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => handleEquipRider(inspectedRider.id)}
+                              disabled={inspectedEquipped}
+                              className={`w-full py-2 font-display text-lg tracking-wider uppercase font-bold ${
+                                inspectedEquipped
+                                  ? 'bg-[#232b3d] text-[#8cff2e] border border-[#8cff2e]/50'
+                                  : 'bg-[#8cff2e] text-[#0c0e14] cursor-pointer'
+                              }`}
+                            >
+                              {inspectedEquipped ? 'Currently Riding' : 'Equip Rider'}
+                            </button>
+                          ) : inspectedRider.bossExclusive ? (
+                            <div className="flex items-center gap-2 bg-[#240a11] border border-[#ff2a54]/70 px-3 py-2 text-xs text-[#ffd6dc]">
+                              <Flame className="w-4 h-4 text-[#ff2a54] shrink-0" />
+                              <span>
+                                Appears ahead during random{' '}
+                                <strong className="text-[#ff5c77]">Highway Boss Chases</strong> —
+                                catch it to unlock!
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <div className="flex items-center gap-1.5 text-xs text-[#ffd166]">
+                                <Truck className="w-4 h-4 shrink-0" />
+                                {inspectedRider.exclusiveRoute ? (
+                                  <span>
+                                    Hunt on{' '}
+                                    <strong
+                                      style={{
+                                        color: ROUTE_META[inspectedRider.exclusiveRoute].color,
+                                      }}
+                                    >
+                                      {ROUTE_META[inspectedRider.exclusiveRoute].zoneName}
+                                    </strong>{' '}
+                                    Captive Trucks
+                                  </span>
+                                ) : (
+                                  <span>Break out of Highway Captive Truck for free</span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={save.dread < inspectedRider.cost}
+                                onClick={() =>
+                                  handleBuyRider(inspectedRider.id, inspectedRider.cost)
+                                }
+                                className={`w-full py-2 px-3 font-mono text-xs font-bold uppercase ${
+                                  save.dread >= inspectedRider.cost
+                                    ? 'bg-[#ff7a29] text-[#0c0e14] cursor-pointer'
+                                    : 'bg-[#1c2130] text-[#8d96aa] border border-[#2b3245] cursor-not-allowed'
+                                }`}
+                              >
+                                {save.dread >= inspectedRider.cost
+                                  ? `Early Unlock (${inspectedRider.cost.toLocaleString()} Dread)`
+                                  : `Early Unlock (${inspectedRider.cost.toLocaleString()} Dread) · Need ${(inspectedRider.cost - save.dread).toLocaleString()} more`}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -209,8 +209,8 @@ export function MonsterRadioWidget({ variant = 'hud' }: MonsterRadioWidgetProps)
       <div
         className={`bg-[#0e111a]/92 border-2 shadow-lg transition-colors ${
           isTitle
-            ? 'px-2.5 py-1.5 min-w-[208px] sm:min-w-[248px]'
-            : 'px-2 py-1.5 sm:px-2.5 min-w-[132px] sm:min-w-[205px] max-w-[196px] sm:max-w-[248px]'
+            ? 'px-2 py-1 sm:px-2.5 sm:py-1.5 min-w-0 w-full max-w-[270px] sm:w-auto sm:min-w-[248px] sm:max-w-none'
+            : 'px-1.5 py-1 sm:px-2.5 sm:py-1.5 min-w-0 w-full max-w-[162px] sm:w-auto sm:min-w-[205px] sm:max-w-[248px]'
         }`}
         style={{
           borderColor: active ? `${station.accent}aa` : '#2a3142',

@@ -159,7 +159,7 @@ export function HudOverlay({
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-2 sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-1.5 sm:p-4">
       {/* Crimson Impact Flash Vignette on Taking Damage */}
       {hud.damageFlash > 0.02 && (
         <div
@@ -185,27 +185,27 @@ export function HudOverlay({
       )}
 
       {/* TOP PERIMETER BAR */}
-      <div className="relative z-20 flex items-start justify-between gap-2 sm:gap-3">
+      <div className="relative z-20 flex items-start justify-between gap-1 sm:gap-3 w-full max-w-full">
         {/* TOP-LEFT: Dread, Combo, Wreck/Hijack Telemetry + Monster Radio Tuner */}
-        <div className="flex flex-col items-start gap-1.5 shrink-0">
-          <div className="bg-[#0e111a]/90 border-2 border-[#2a3142] px-2.5 py-2 sm:px-3.5 sm:py-2.5 min-w-[132px] sm:min-w-[205px] shadow-lg">
-            <div className="flex items-baseline justify-between gap-2 sm:gap-4">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display text-[11px] sm:text-xs tracking-widest uppercase text-[#9aa3b2]">
+        <div className="flex flex-col items-start gap-1 sm:gap-1.5 min-w-0 flex-1 max-w-[44vw] sm:flex-none sm:max-w-none sm:shrink-0">
+          <div className="bg-[#0e111a]/90 border-2 border-[#2a3142] px-2 py-1.5 sm:px-3.5 sm:py-2.5 w-full sm:w-auto sm:min-w-[205px] shadow-lg">
+            <div className="flex items-baseline justify-between gap-1 sm:gap-4">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="font-display text-[10px] sm:text-xs tracking-widest uppercase text-[#9aa3b2]">
                   Dread
                 </span>
                 {hud.nearMissMultiplier > 1 && (
-                  <span className="font-mono text-[10px] font-bold px-1 bg-[#0c2336] border border-[#38bdf8] text-[#7dd3fc] tabular-nums">
+                  <span className="font-mono text-[9px] sm:text-[10px] font-bold px-1 bg-[#0c2336] border border-[#38bdf8] text-[#7dd3fc] tabular-nums">
                     ×{hud.nearMissMultiplier.toFixed(2)}
                   </span>
                 )}
               </div>
-              <span className="font-mono text-base sm:text-xl font-bold text-[#ff7a29] tabular-nums">
+              <span className="font-mono text-sm sm:text-xl font-bold text-[#ff7a29] tabular-nums shrink-0">
                 +{hud.dreadThisRun.toLocaleString()}
               </span>
             </div>
 
-            <div className="mt-0.5 sm:mt-1 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-mono text-[#c9d0dc] tabular-nums">
+            <div className="mt-0.5 sm:mt-1 flex items-center gap-1 sm:gap-2 text-[9px] sm:text-[11px] font-mono text-[#c9d0dc] tabular-nums">
               <span>{hud.wreckedCount}W</span>
               <span className="text-[#4c566a]">·</span>
               <span>{hud.hijackedCount}H</span>
@@ -213,7 +213,7 @@ export function HudOverlay({
               <span>{hud.distanceMiles.toFixed(1)}mi</span>
             </div>
 
-            <div className="mt-1 pt-1 border-t border-[#232a3a] flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider truncate max-w-[160px] sm:max-w-[200px]">
+            <div className="mt-1 pt-1 border-t border-[#232a3a] flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[10px] font-mono uppercase tracking-wider truncate max-w-full sm:max-w-[200px]">
               <Signpost
                 className="w-3 h-3 shrink-0"
                 style={{ color: hud.currentRoadColor }}
@@ -231,7 +231,7 @@ export function HudOverlay({
             </div>
 
             {/* NEAR-MISS STREAK & DREAD MULTIPLIER */}
-            <div className="mt-1 pt-1 border-t border-[#232a3a] flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums">
+            <div className="mt-1 pt-1 border-t border-[#232a3a] flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0 text-[9px] sm:text-[11px] font-mono tabular-nums">
               <span
                 className={
                   hud.nearMissStreak >= 10
@@ -258,7 +258,7 @@ export function HudOverlay({
 
             {hud.combo > 1 && (
               <div className="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-[#262c3b]">
-                <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
+                <div className="flex items-center justify-between text-[10px] sm:text-xs font-mono">
                   <span className="font-bold text-[#8cff2e] tracking-wide">
                     {hud.combo}× COMBO
                   </span>
@@ -439,10 +439,10 @@ export function HudOverlay({
         </div>
 
         {/* TOP-RIGHT: Integrity, MPH, Vehicle Mode, Wanted Stars, Audio & Prominent Pause */}
-        <div className="flex items-start gap-1.5 sm:gap-2 shrink-0">
-          <div className="flex flex-col items-end gap-1.5">
+        <div className="flex items-start gap-1 sm:gap-2 min-w-0 shrink-0">
+          <div className="flex flex-col items-end gap-1 sm:gap-1.5 min-w-0 max-w-[38vw] sm:max-w-none">
             <div
-              className={`bg-[#0e111a]/90 border-2 px-2.5 py-2 sm:px-3.5 sm:py-2.5 min-w-[136px] sm:min-w-[205px] shadow-lg transition-colors ${
+              className={`bg-[#0e111a]/90 border-2 px-2 py-1.5 sm:px-3.5 sm:py-2.5 w-full sm:w-auto sm:min-w-[205px] shadow-lg transition-colors ${
                 hud.damageFlash > 0.12
                   ? 'border-[#ff2a54] bg-[#2a0c16]/95'
                   : hud.hp <= 1
@@ -451,9 +451,9 @@ export function HudOverlay({
               }`}
             >
               {/* Integrity / Health Plates */}
-              <div className="flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center justify-between gap-1 sm:gap-3">
                 <span
-                  className={`font-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase tabular-nums ${
+                  className={`font-mono text-[9px] sm:text-xs font-bold tracking-wider uppercase tabular-nums shrink-0 ${
                     hud.drivingSecretTruck
                       ? 'text-[#ffd166]'
                       : hud.damageFlash > 0.12 || hud.hp <= 1
@@ -463,11 +463,11 @@ export function HudOverlay({
                 >
                   {hud.drivingSecretTruck ? 'INVINCIBLE' : `HP ${hud.hp}/${hud.maxHp}`}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5 sm:gap-1">
                   {Array.from({ length: hud.maxHp }).map((_, i) => (
                     <div
                       key={i}
-                      className={`h-2.5 w-3.5 sm:w-5 border ${
+                      className={`h-2 w-2.5 sm:h-2.5 sm:w-5 border ${
                         hud.drivingSecretTruck
                           ? 'bg-[#ff7a29] border-[#ffd166]'
                           : i < hud.hp
@@ -484,26 +484,26 @@ export function HudOverlay({
               </div>
 
               {hud.crashShieldActive && !hud.drivingSecretTruck && (
-                <div className="mt-1 flex items-center justify-between gap-1.5 bg-[#0c2336] border border-[#38bdf8] px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-[#7dd3fc]">
-                  <span className="flex items-center gap-1">
-                    <Shield className="w-3 h-3 text-[#38bdf8]" />
-                    <span>Crash Shield Armed</span>
+                <div className="mt-1 flex items-center justify-between gap-1 bg-[#0c2336] border border-[#38bdf8] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold uppercase text-[#7dd3fc]">
+                  <span className="flex items-center gap-1 truncate">
+                    <Shield className="w-3 h-3 text-[#38bdf8] shrink-0" />
+                    <span className="truncate">Crash Shield Armed</span>
                   </span>
-                  <span>1 HIT</span>
+                  <span className="shrink-0">1 HIT</span>
                 </div>
               )}
 
               {/* Speed & Vehicle Mode */}
-              <div className="mt-1 sm:mt-1.5 flex items-baseline justify-between gap-1.5 sm:gap-2">
-                <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold truncate max-w-[78px] sm:max-w-none">
+              <div className="mt-1 sm:mt-1.5 flex items-baseline justify-between gap-1 sm:gap-2">
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs font-semibold min-w-0">
                   {isOnFoot ? (
-                    <Footprints className="w-3.5 h-3.5 text-[#ffd166] shrink-0" />
+                    <Footprints className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#ffd166] shrink-0" />
                   ) : isStolen ? (
-                    <Car className="w-3.5 h-3.5 text-[#ff7a29] shrink-0" />
+                    <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#ff7a29] shrink-0" />
                   ) : hud.drivingSecretTruck ? (
-                    <Truck className="w-3.5 h-3.5 text-[#ffd166] shrink-0" />
+                    <Truck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#ffd166] shrink-0" />
                   ) : (
-                    <Bike className="w-3.5 h-3.5 text-[#8cff2e] shrink-0" />
+                    <Bike className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#8cff2e] shrink-0" />
                   )}
                   <span
                     className={`truncate ${
@@ -517,9 +517,9 @@ export function HudOverlay({
                     {hud.vehicleLabel}
                   </span>
                 </div>
-                <div className="font-mono text-base sm:text-lg font-bold text-[#f4efe6] tabular-nums shrink-0">
+                <div className="font-mono text-sm sm:text-lg font-bold text-[#f4efe6] tabular-nums shrink-0">
                   {hud.mph}
-                  <span className="text-[9px] sm:text-[10px] font-normal text-[#9aa3b2] ml-0.5 sm:ml-1">
+                  <span className="text-[8px] sm:text-[10px] font-normal text-[#9aa3b2] ml-0.5 sm:ml-1">
                     MPH
                   </span>
                 </div>
@@ -533,101 +533,109 @@ export function HudOverlay({
             </div>
 
             {/* 5-STAR WANTED LEVEL & POLICE PURSUIT METER */}
-            <div
-              className={`relative overflow-hidden bg-[#0e111a]/92 border-2 px-2.5 py-1.5 sm:px-3 min-w-[126px] sm:min-w-[200px] shadow-lg transition-colors ${
-                hud.wantedStars >= 1
-                  ? 'border-[#ff2a54]'
-                  : 'border-[#2a3142]'
-              }`}
-            >
-              {/* Red/Blue Police Strobe Strip when Wanted */}
-              {hud.wantedStars >= 1 && (
-                <div className="absolute top-0 left-0 right-0 h-1 flex animate-pulse">
-                  <div className="flex-1 bg-[#ff1e42]" />
-                  <div className="flex-1 bg-[#2563eb]" />
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`font-display text-[11px] sm:text-xs font-extrabold tracking-widest uppercase ${
-                    hud.wantedStars >= 1 ? 'text-[#ff4d6d]' : 'text-[#6b7280]'
-                  }`}
-                >
-                  Wanted
-                </span>
-                <span
-                  className={`font-mono text-[9px] sm:text-[10px] font-bold uppercase tabular-nums ${
-                    hud.policeChasingCount > 0
-                      ? 'text-[#60a5fa]'
-                      : hud.wantedStars >= 1
-                        ? 'text-[#ffd166]'
-                        : 'text-[#5b6478]'
-                  }`}
-                >
-                  {hud.policeChasingCount > 0
-                    ? `${hud.policeChasingCount} ${hud.policeChasingCount === 1 ? 'COP' : 'COPS'} CHASING`
-                    : hud.wantedStars >= 5
-                      ? 'MANHUNT'
-                      : hud.wantedStars >= 1
-                        ? 'INBOUND'
-                        : 'CLEAR'}
-                </span>
-              </div>
-
-              <div className="mt-1 flex items-center justify-between gap-0.5 sm:gap-1">
-                {Array.from({ length: 5 }).map((_, idx) => {
-                  const lit = idx < hud.wantedStars;
-                  return (
-                    <Star
-                      key={idx}
-                      className={`w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform ${
-                        lit
-                          ? hud.wantedStars >= 4
-                            ? 'text-[#ff2a54] fill-[#ff2a54] scale-110 drop-shadow-[0_0_6px_rgba(255,42,84,0.85)]'
-                            : 'text-[#ffd166] fill-[#ffd166] scale-105 drop-shadow-[0_0_5px_rgba(255,209,102,0.7)]'
-                          : 'text-[#283145] fill-[#151a26]'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* Next-Star Heat Fill Bar */}
-              <div className="mt-1 h-1 w-full bg-[#1a1f2c] overflow-hidden">
+            {(() => {
+              const displayWantedStars =
+                hud.policeChasingCount > 0
+                  ? Math.min(5, hud.policeChasingCount)
+                  : hud.wantedStars;
+              const statusLabel =
+                hud.policeChasingCount > 0
+                  ? `${displayWantedStars} ${displayWantedStars === 1 ? 'COP' : 'COPS'} CHASING`
+                  : displayWantedStars >= 1
+                    ? `${displayWantedStars} ${displayWantedStars === 1 ? 'COP' : 'COPS'} INBOUND`
+                    : 'CLEAR';
+              return (
                 <div
-                  className="h-full transition-[width] duration-150"
-                  style={{
-                    width: `${Math.round(hud.wantedHeatFrac * 100)}%`,
-                    backgroundColor:
-                      hud.wantedStars >= 4
-                        ? '#ff2a54'
-                        : hud.wantedStars >= 1
-                          ? '#3b82f6'
-                          : '#ffd166',
-                  }}
-                />
-              </div>
-            </div>
+                  className={`relative overflow-hidden bg-[#0e111a]/92 border-2 px-2 py-1 sm:px-3 sm:py-1.5 w-full sm:w-auto sm:min-w-[200px] shadow-lg transition-colors ${
+                    displayWantedStars >= 1
+                      ? 'border-[#ff2a54]'
+                      : 'border-[#2a3142]'
+                  }`}
+                >
+                  {/* Red/Blue Police Strobe Strip when Wanted */}
+                  {displayWantedStars >= 1 && (
+                    <div className="absolute top-0 left-0 right-0 h-1 flex animate-pulse">
+                      <div className="flex-1 bg-[#ff1e42]" />
+                      <div className="flex-1 bg-[#2563eb]" />
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-1 sm:gap-2">
+                    <span
+                      className={`font-display text-[10px] sm:text-xs font-extrabold tracking-widest uppercase shrink-0 ${
+                        displayWantedStars >= 1 ? 'text-[#ff4d6d]' : 'text-[#6b7280]'
+                      }`}
+                    >
+                      Wanted
+                    </span>
+                    <span
+                      className={`font-mono text-[8px] sm:text-[10px] font-bold uppercase tabular-nums truncate ${
+                        hud.policeChasingCount > 0
+                          ? 'text-[#60a5fa]'
+                          : displayWantedStars >= 1
+                            ? 'text-[#ffd166]'
+                            : 'text-[#5b6478]'
+                      }`}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+
+                  <div className="mt-1 flex items-center justify-between gap-0.5 sm:gap-1">
+                    {Array.from({ length: 5 }).map((_, idx) => {
+                      const lit = idx < displayWantedStars;
+                      return (
+                        <Star
+                          key={idx}
+                          className={`w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] transition-transform ${
+                            lit
+                              ? displayWantedStars >= 4
+                                ? 'text-[#ff2a54] fill-[#ff2a54] scale-110 drop-shadow-[0_0_6px_rgba(255,42,84,0.85)]'
+                                : 'text-[#ffd166] fill-[#ffd166] scale-105 drop-shadow-[0_0_5px_rgba(255,209,102,0.7)]'
+                              : 'text-[#283145] fill-[#151a26]'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  {/* Next-Star Heat Fill Bar */}
+                  <div className="mt-1 h-1 w-full bg-[#1a1f2c] overflow-hidden">
+                    <div
+                      className="h-full transition-[width] duration-150"
+                      style={{
+                        width: `${Math.round(hud.wantedHeatFrac * 100)}%`,
+                        backgroundColor:
+                          displayWantedStars >= 4
+                            ? '#ff2a54'
+                            : displayWantedStars >= 1
+                              ? '#3b82f6'
+                              : '#ffd166',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Touch-friendly Pause & Mute at Top-Right */}
-          <div className="pointer-events-auto flex flex-col gap-1.5">
+          <div className="pointer-events-auto flex flex-col gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onPause}
               aria-label="Pause Game"
               title={gpGlyphs ? `Pause (${gpGlyphs.pause} / Esc)` : 'Pause (Esc)'}
-              className="touch-manipulation min-w-[44px] min-h-[44px] bg-[#0e111a]/95 hover:bg-[#1a2030] active:bg-[#ff5412] active:text-[#0c0e14] border-2 border-[#ff7a29]/80 hover:border-[#ff7a29] text-[#f4efe6] flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              className="touch-manipulation min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] bg-[#0e111a]/95 hover:bg-[#1a2030] active:bg-[#ff5412] active:text-[#0c0e14] border-2 border-[#ff7a29]/80 hover:border-[#ff7a29] text-[#f4efe6] flex items-center justify-center shadow-lg transition-colors cursor-pointer"
             >
-              <Pause className="w-5 h-5" />
+              <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
               title={muted ? 'Unmute Audio' : 'Mute Audio'}
-              className="touch-manipulation min-w-[44px] min-h-[38px] bg-[#0e111a]/90 hover:bg-[#1a2030] active:bg-[#232b40] border-2 border-[#2a3142] hover:border-[#8cff2e] text-[#f4efe6] flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+              className="touch-manipulation min-w-[38px] min-h-[34px] sm:min-w-[44px] sm:min-h-[38px] bg-[#0e111a]/90 hover:bg-[#1a2030] active:bg-[#232b40] border-2 border-[#2a3142] hover:border-[#8cff2e] text-[#f4efe6] flex items-center justify-center shadow-lg transition-colors cursor-pointer"
             >
               {muted ? <VolumeX className="w-4 h-4 text-[#9aa3b2]" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -990,226 +998,236 @@ export function HudOverlay({
             })()}
 
             {!dockCollapsed && (
-              <div className="pointer-events-auto bg-[#0e111a]/92 border-2 border-[#2a3142] px-1.5 py-1.5 sm:px-2.5 sm:py-2 shadow-xl flex flex-nowrap sm:flex-wrap items-stretch justify-start sm:justify-center gap-1 sm:gap-1.5 max-w-full overflow-x-auto ink-scroll">
-                {/* 5 SCARE MECHANIC SLOTS (1-5) */}
-                {hud.scareSlots.map((slot) => {
-                  const locked = slot.level <= 0;
-                  const ready = !locked && slot.readyFrac >= 0.99;
-                  return (
-                    <button
-                      key={slot.id}
-                      type="button"
-                      disabled={locked}
-                      onClick={() => onSelectScare(slot.id)}
-                      className={`touch-manipulation shrink-0 relative overflow-hidden min-w-[82px] sm:min-w-[104px] max-w-[124px] px-1.5 py-1 sm:px-2 sm:py-1.5 text-left border-2 transition-colors ${
-                        locked
-                          ? 'bg-[#12151f] border-[#232836] opacity-55 cursor-not-allowed'
-                          : slot.selected
-                            ? 'bg-[#1b2030] cursor-pointer'
-                            : 'bg-[#141824] hover:bg-[#1c2233] active:bg-[#252d44] border-[#2d3447] cursor-pointer'
-                      }`}
-                      style={
-                        !locked && slot.selected
-                          ? { borderColor: slot.color }
-                          : undefined
-                      }
-                    >
-                      {/* Cooldown fill bar */}
-                      {!locked && (
-                        <div
-                          className="absolute bottom-0 left-0 right-0 h-1 transition-[width] duration-75"
-                          style={{
-                            width: `${Math.round(slot.readyFrac * 100)}%`,
-                            backgroundColor: ready ? slot.color : '#525c73',
-                          }}
-                        />
-                      )}
-
-                      <div className="flex items-center justify-between text-[10px] font-mono">
-                        <span
-                          className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
-                          style={{ color: locked ? '#6b7280' : slot.color }}
-                        >
-                          {gpGlyphs
-                            ? slot.selected && !locked
-                              ? gpGlyphs.scare
-                              : `${gpGlyphs.prevScare}/${gpGlyphs.nextScare}`
-                            : slot.hotkey}
-                        </span>
-                        {locked ? (
-                          <Lock className="w-3 h-3 text-[#6b7280]" />
-                        ) : (
-                          <span className="text-[#9aa3b2]">Lv{slot.level}</span>
+              <div className="pointer-events-auto bg-[#0e111a]/92 border-2 border-[#2a3142] p-1 sm:px-2.5 sm:py-2 shadow-xl w-full sm:w-auto flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:justify-center gap-1 sm:gap-1.5 max-w-full">
+                {/* 5 SCARE MECHANIC SLOTS (1-5): 5-col grid in portrait, inline flex items on landscape sm+ */}
+                <div className="grid grid-cols-5 gap-1 w-full sm:contents">
+                  {hud.scareSlots.map((slot) => {
+                    const locked = slot.level <= 0;
+                    const ready = !locked && slot.readyFrac >= 0.99;
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => onSelectScare(slot.id)}
+                        className={`touch-manipulation sm:shrink-0 relative overflow-hidden min-w-0 sm:min-w-[104px] sm:max-w-[124px] px-1 py-1 sm:px-2 sm:py-1.5 text-left border-2 transition-colors ${
+                          locked
+                            ? 'bg-[#12151f] border-[#232836] opacity-55 cursor-not-allowed'
+                            : slot.selected
+                              ? 'bg-[#1b2030] cursor-pointer'
+                              : 'bg-[#141824] hover:bg-[#1c2233] active:bg-[#252d44] border-[#2d3447] cursor-pointer'
+                        }`}
+                        style={
+                          !locked && slot.selected
+                            ? { borderColor: slot.color }
+                            : undefined
+                        }
+                      >
+                        {/* Cooldown fill bar */}
+                        {!locked && (
+                          <div
+                            className="absolute bottom-0 left-0 right-0 h-1 transition-[width] duration-75"
+                            style={{
+                              width: `${Math.round(slot.readyFrac * 100)}%`,
+                              backgroundColor: ready ? slot.color : '#525c73',
+                            }}
+                          />
                         )}
-                      </div>
 
-                      <div className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight whitespace-normal">
-                        {slot.name}
-                      </div>
-                      <div className="text-[9px] sm:text-[10px] text-[#8d96a8] leading-tight whitespace-normal hidden sm:block">
-                        {locked ? 'Buy in Garage' : slot.category}
-                      </div>
-                    </button>
-                  );
-                })}
+                        <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-mono">
+                          <span
+                            className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
+                            style={{ color: locked ? '#6b7280' : slot.color }}
+                          >
+                            {gpGlyphs
+                              ? slot.selected && !locked
+                                ? gpGlyphs.scare
+                                : `${gpGlyphs.prevScare}/${gpGlyphs.nextScare}`
+                              : slot.hotkey}
+                          </span>
+                          {locked ? (
+                            <Lock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#6b7280]" />
+                          ) : (
+                            <span className="text-[#9aa3b2]">Lv{slot.level}</span>
+                          )}
+                        </div>
+
+                        <div className="mt-0.5 sm:mt-1 font-display text-[10px] sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight truncate sm:whitespace-normal">
+                          {slot.name}
+                        </div>
+                        <div className="text-[9px] sm:text-[10px] text-[#8d96a8] leading-tight whitespace-normal hidden sm:block">
+                          {locked ? 'Buy in Garage' : slot.category}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
                 <div className="w-px bg-[#2a3142] mx-0.5 hidden sm:block" />
 
-                {/* CRYPTID SIGNATURE POWER (Q) */}
-                <button
-                  type="button"
-                  onClick={onTriggerSignature}
-                  className="touch-manipulation shrink-0 relative overflow-hidden min-w-[94px] sm:min-w-[126px] max-w-[152px] px-1.5 py-1 sm:px-2.5 sm:py-1.5 text-left border-2 bg-[#161a27] hover:bg-[#20263a] active:bg-[#2a324d] transition-colors cursor-pointer"
-                  style={{
-                    borderColor:
-                      hud.signatureReadyFrac >= 0.99 ? hud.signatureColor : '#30384b',
-                  }}
-                >
-                  <div
-                    className="absolute bottom-0 left-0 h-1 transition-[width] duration-75"
+                {/* PRIMARY ACTION ROW (Q Signature · F Hijack/Break · SHIFT Nitro): 3-col full-width grid in portrait, inline on sm+ */}
+                <div className="grid grid-cols-3 gap-1 w-full sm:contents">
+                  {/* CRYPTID SIGNATURE POWER (Q) */}
+                  <button
+                    type="button"
+                    onClick={onTriggerSignature}
+                    className="touch-manipulation sm:shrink-0 relative overflow-hidden min-w-0 sm:min-w-[126px] sm:max-w-[152px] px-1.5 py-1 sm:px-2.5 sm:py-1.5 text-left border-2 bg-[#161a27] hover:bg-[#20263a] active:bg-[#2a324d] transition-colors cursor-pointer"
                     style={{
-                      width: `${Math.round(hud.signatureReadyFrac * 100)}%`,
-                      backgroundColor: hud.signatureColor,
+                      borderColor:
+                        hud.signatureReadyFrac >= 0.99 ? hud.signatureColor : '#30384b',
                     }}
-                  />
-                  <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span
-                      className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
-                      style={{ color: hud.signatureColor }}
-                    >
-                      {gpGlyphs ? gpGlyphs.signature : 'Q'}
-                    </span>
-                    <Flame
-                      className="w-3.5 h-3.5"
-                      style={{
-                        color:
-                          hud.signatureReadyFrac >= 0.99
-                            ? hud.signatureColor
-                            : '#556078',
-                      }}
-                    />
-                  </div>
-                  <div className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight whitespace-normal">
-                    {hud.signatureName}
-                  </div>
-                  <div className="text-[9px] sm:text-[10px] text-[#8d96a8] leading-tight whitespace-normal hidden sm:block">
-                    {hud.signatureReadyFrac >= 0.99 ? 'Signature Ready' : 'Charging'}
-                  </div>
-                </button>
-
-                {/* CONTEXTUAL HIJACK / LEAP / BREAK CAGE (F) */}
-                <button
-                  type="button"
-                  onClick={onTriggerLeapOrHijack}
-                  className="touch-manipulation shrink-0 relative overflow-hidden min-w-[104px] sm:min-w-[154px] max-w-[186px] px-1.5 py-1 sm:px-2.5 sm:py-1.5 text-left border-2 transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: leapHighlighted ? '#1f1b17' : '#141824',
-                    borderColor: leapHighlighted ? leapAccent : '#2d3447',
-                  }}
-                >
-                  {hijackCooling && !hud.captiveTruck?.canLeapToBreak && (
+                  >
                     <div
                       className="absolute bottom-0 left-0 h-1 transition-[width] duration-75"
                       style={{
-                        width: `${Math.round(hud.hijackCooldownFrac * 100)}%`,
-                        backgroundColor: '#ff7a29',
+                        width: `${Math.round(hud.signatureReadyFrac * 100)}%`,
+                        backgroundColor: hud.signatureColor,
                       }}
                     />
-                  )}
-                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                    <span
-                      className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
-                      style={{ color: leapAccent }}
-                    >
-                      {gpGlyphs ? gpGlyphs.hijack : 'F'}
-                    </span>
-                    <span
-                      className={`text-[9px] sm:text-[10px] tabular-nums ${
-                        hijackCooling && !hud.captiveTruck?.canLeapToBreak
-                          ? 'text-[#ff7a29] font-bold'
-                          : 'text-[#9aa3b2]'
-                      }`}
-                    >
-                      {hud.captiveTruck?.canLeapToBreak
-                        ? 'RESCUE'
-                        : hud.hijackTargetLabel
-                          ? 'STEAL'
-                          : hijackCooling
-                            ? `HIJACK ${hijackSecs}s`
-                            : isOnFoot
-                              ? 'MOUNT'
-                              : 'STUNT'}
-                    </span>
-                  </div>
-                  <div
-                    className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase leading-tight whitespace-normal"
-                    style={{ color: leapHighlighted ? leapAccent : '#f4efe6' }}
-                  >
-                    {leapActionTitle}
-                  </div>
-                  <div className="text-[9px] sm:text-[10px] text-[#9aa3b2] leading-tight whitespace-normal hidden sm:block">
-                    {leapActionSub}
-                  </div>
-                </button>
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span
+                        className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
+                        style={{ color: hud.signatureColor }}
+                      >
+                        {gpGlyphs ? gpGlyphs.signature : 'Q'}
+                      </span>
+                      <Flame
+                        className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0"
+                        style={{
+                          color:
+                            hud.signatureReadyFrac >= 0.99
+                              ? hud.signatureColor
+                              : '#556078',
+                        }}
+                      />
+                    </div>
+                    <div className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight truncate sm:whitespace-normal">
+                      {hud.signatureName}
+                    </div>
+                    <div className="text-[9px] sm:text-[10px] text-[#8d96a8] leading-tight whitespace-normal hidden sm:block">
+                      {hud.signatureReadyFrac >= 0.99 ? 'Signature Ready' : 'Charging'}
+                    </div>
+                  </button>
 
-                {/* NITRO BOOST (SHIFT) */}
-                <button
-                  type="button"
-                  onClick={onTriggerNitro}
-                  className="touch-manipulation shrink-0 relative overflow-hidden min-w-[72px] sm:min-w-[88px] px-1.5 py-1 sm:px-2 sm:py-1.5 text-left border-2 bg-[#141824] hover:bg-[#1c2233] active:bg-[#242e47] transition-colors cursor-pointer"
-                  style={{
-                    borderColor: hud.nitroActive
-                      ? '#38bdf8'
-                      : hud.nitroFrac >= 0.25
-                        ? '#ff7a29'
-                        : '#2d3447',
-                  }}
-                >
-                  <div
-                    className="absolute bottom-0 left-0 h-1.5 transition-[width] duration-75"
+                  {/* CONTEXTUAL HIJACK / LEAP / BREAK CAGE (F) */}
+                  <button
+                    type="button"
+                    onClick={onTriggerLeapOrHijack}
+                    className="touch-manipulation sm:shrink-0 relative overflow-hidden min-w-0 sm:min-w-[154px] sm:max-w-[186px] px-1.5 py-1 sm:px-2.5 sm:py-1.5 text-left border-2 transition-colors cursor-pointer"
                     style={{
-                      width: `${Math.round(hud.nitroFrac * 100)}%`,
-                      backgroundColor: hud.nitroActive ? '#38bdf8' : '#ff7a29',
+                      backgroundColor: leapHighlighted ? '#1f1b17' : '#141824',
+                      borderColor: leapHighlighted ? leapAccent : '#2d3447',
                     }}
-                  />
-                  <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span className="font-bold px-1 bg-[#0b0e16] border border-[#30384b] text-[#38bdf8]">
-                      {gpGlyphs ? gpGlyphs.nitro : 'SHIFT'}
-                    </span>
-                    <Zap
-                      className="w-3.5 h-3.5"
+                  >
+                    {hijackCooling && !hud.captiveTruck?.canLeapToBreak && (
+                      <div
+                        className="absolute bottom-0 left-0 h-1 transition-[width] duration-75"
+                        style={{
+                          width: `${Math.round(hud.hijackCooldownFrac * 100)}%`,
+                          backgroundColor: '#ff7a29',
+                        }}
+                      />
+                    )}
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
+                      <span
+                        className="font-bold px-1 bg-[#0b0e16] border border-[#30384b]"
+                        style={{ color: leapAccent }}
+                      >
+                        {gpGlyphs ? gpGlyphs.hijack : 'F'}
+                      </span>
+                      <span
+                        className={`text-[8px] sm:text-[10px] tabular-nums truncate ${
+                          hijackCooling && !hud.captiveTruck?.canLeapToBreak
+                            ? 'text-[#ff7a29] font-bold'
+                            : 'text-[#9aa3b2]'
+                        }`}
+                      >
+                        {hud.captiveTruck?.canLeapToBreak
+                          ? 'RESCUE'
+                          : hud.hijackTargetLabel
+                            ? 'STEAL'
+                            : hijackCooling
+                              ? `HIJACK ${hijackSecs}s`
+                              : isOnFoot
+                                ? 'MOUNT'
+                                : 'STUNT'}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase leading-tight truncate sm:whitespace-normal"
+                      style={{ color: leapHighlighted ? leapAccent : '#f4efe6' }}
+                    >
+                      {leapActionTitle}
+                    </div>
+                    <div className="text-[9px] sm:text-[10px] text-[#9aa3b2] leading-tight whitespace-normal hidden sm:block">
+                      {leapActionSub}
+                    </div>
+                  </button>
+
+                  {/* NITRO BOOST (SHIFT) */}
+                  <button
+                    type="button"
+                    onClick={onTriggerNitro}
+                    className="touch-manipulation sm:shrink-0 relative overflow-hidden min-w-0 sm:min-w-[88px] px-1.5 py-1 sm:px-2 sm:py-1.5 text-left border-2 bg-[#141824] hover:bg-[#1c2233] active:bg-[#242e47] transition-colors cursor-pointer"
+                    style={{
+                      borderColor: hud.nitroActive
+                        ? '#38bdf8'
+                        : hud.nitroFrac >= 0.25
+                          ? '#ff7a29'
+                          : '#2d3447',
+                    }}
+                  >
+                    <div
+                      className="absolute bottom-0 left-0 h-1.5 transition-[width] duration-75"
                       style={{
-                        color: hud.nitroFrac >= 0.25 ? '#38bdf8' : '#525c73',
+                        width: `${Math.round(hud.nitroFrac * 100)}%`,
+                        backgroundColor: hud.nitroActive ? '#38bdf8' : '#ff7a29',
                       }}
                     />
-                  </div>
-                  <div className="mt-0.5 sm:mt-1 font-display text-xs sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight">
-                    Nitro
-                  </div>
-                  <div className="text-[9px] sm:text-[10px] font-mono text-[#8d96a8] tabular-nums">
-                    {Math.round(hud.nitroFrac * 100)}%
-                  </div>
-                </button>
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-bold px-1 bg-[#0b0e16] border border-[#30384b] text-[#38bdf8]">
+                        {gpGlyphs ? gpGlyphs.nitro : 'SHIFT'}
+                      </span>
+                      <Zap
+                        className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0"
+                        style={{
+                          color: hud.nitroFrac >= 0.25 ? '#38bdf8' : '#525c73',
+                        }}
+                      />
+                    </div>
+                    <div className="mt-0.5 sm:mt-1 flex items-baseline justify-between gap-1">
+                      <span className="font-display text-xs sm:text-sm tracking-wide uppercase text-[#f4efe6] leading-tight">
+                        Nitro
+                      </span>
+                      <span className="text-[9px] sm:hidden font-mono text-[#8d96a8] tabular-nums">
+                        {Math.round(hud.nitroFrac * 100)}%
+                      </span>
+                    </div>
+                    <div className="text-[9px] sm:text-[10px] font-mono text-[#8d96a8] tabular-nums hidden sm:block">
+                      {Math.round(hud.nitroFrac * 100)}%
+                    </div>
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
           {/* BOTTOM THUMB CONTROLS ROW (Bottom-Left Steer + Bottom-Right Brake/Throttle) */}
-          <div className="order-2 xl:contents flex items-end justify-between gap-3">
+          <div className="order-2 xl:contents flex items-end justify-between gap-2 sm:gap-3">
             {/* BOTTOM-LEFT: STEER LEFT / STEER RIGHT */}
-            <div className="pointer-events-auto xl:order-1 flex items-center gap-2 shrink-0">
+            <div className="pointer-events-auto xl:order-1 flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 aria-label="Steer Left"
                 {...bindHoldButton('left')}
-                className={`touch-none select-none w-16 h-16 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
+                className={`touch-none select-none w-14 h-14 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
                   activeTouch.left
                     ? 'bg-[#ff5412] border-[#ffd6c2] text-[#0c0e14]'
                     : 'bg-[#0e111a]/90 border-[#343e56] hover:border-[#ff7a29] text-[#f4efe6]'
                 }`}
               >
-                <ChevronLeft className="w-8 h-8 stroke-[2.5]" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider leading-none -mt-0.5">
+                <ChevronLeft className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
+                <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider leading-none -mt-0.5">
                   Left
                 </span>
               </button>
@@ -1218,33 +1236,33 @@ export function HudOverlay({
                 type="button"
                 aria-label="Steer Right"
                 {...bindHoldButton('right')}
-                className={`touch-none select-none w-16 h-16 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
+                className={`touch-none select-none w-14 h-14 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
                   activeTouch.right
                     ? 'bg-[#ff5412] border-[#ffd6c2] text-[#0c0e14]'
                     : 'bg-[#0e111a]/90 border-[#343e56] hover:border-[#ff7a29] text-[#f4efe6]'
                 }`}
               >
-                <ChevronRight className="w-8 h-8 stroke-[2.5]" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider leading-none -mt-0.5">
+                <ChevronRight className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
+                <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider leading-none -mt-0.5">
                   Right
                 </span>
               </button>
             </div>
 
             {/* BOTTOM-RIGHT: BRAKE & THROTTLE */}
-            <div className="pointer-events-auto xl:order-3 flex items-center gap-2 shrink-0">
+            <div className="pointer-events-auto xl:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 aria-label="Brake"
                 {...bindHoldButton('brake')}
-                className={`touch-none select-none w-16 h-16 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
+                className={`touch-none select-none w-14 h-14 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
                   activeTouch.brake
                     ? 'bg-[#ff2a54] border-[#ffc2cf] text-[#0c0e14]'
                     : 'bg-[#0e111a]/90 border-[#4d2834] hover:border-[#ff2a54] text-[#ff8aa0]'
                 }`}
               >
-                <ChevronDown className="w-7 h-7 stroke-[2.5]" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider leading-none">
+                <ChevronDown className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.5]" />
+                <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider leading-none">
                   {gpGlyphs ? gpGlyphs.brake : 'Brake'}
                 </span>
               </button>
@@ -1253,14 +1271,14 @@ export function HudOverlay({
                 type="button"
                 aria-label="Throttle"
                 {...bindHoldButton('throttle')}
-                className={`touch-none select-none w-16 h-16 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
+                className={`touch-none select-none w-14 h-14 sm:w-[70px] sm:h-[70px] border-2 flex flex-col items-center justify-center shadow-xl transition-colors cursor-pointer ${
                   activeTouch.throttle
                     ? 'bg-[#8cff2e] border-[#e2ffc7] text-[#0c0e14]'
                     : 'bg-[#0e111a]/90 border-[#334d28] hover:border-[#8cff2e] text-[#8cff2e]'
                 }`}
               >
-                <ChevronUp className="w-7 h-7 stroke-[2.5]" />
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider leading-none">
+                <ChevronUp className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.5]" />
+                <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider leading-none">
                   {gpGlyphs ? gpGlyphs.gas : 'Gas'}
                 </span>
               </button>

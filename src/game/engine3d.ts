@@ -2001,15 +2001,28 @@ export class CryptidGame3DEngine {
       // framed right against the giant illustrated harvest moon!
       const sway = Math.sin(this.elapsed * 0.65) * 0.09;
       this.bikeRig.root.visible = true;
-      this.bikeRig.root.position.set(0.85, 0, 0.1);
       this.bikeRig.root.rotation.set(0, Math.PI + sway, 0);
       this.bikeRig.bodyGroup.rotation.z = Math.sin(this.elapsed * 1.1) * 0.035;
-      _camGoal.set(
-        isTruckShowcase ? -1.15 : -0.85,
-        isTruckShowcase ? 2.55 : 1.95,
-        isTruckShowcase ? 6.9 : 5.4,
-      );
-      _camLookGoal.set(-0.55, isTruckShowcase ? 1.85 : 1.55, -2.0);
+
+      if (this.camera.aspect < 1.0) {
+        // Portrait layout: center rider cleanly in frame and pull back so nothing crops off edges
+        const aspectScale = 1 / Math.max(0.45, Math.min(1.0, this.camera.aspect));
+        const portraitDist = Math.min(
+          isTruckShowcase ? 12.2 : 9.4,
+          (isTruckShowcase ? 6.6 : 5.1) * Math.pow(aspectScale, 0.65),
+        );
+        this.bikeRig.root.position.set(0, 0, 0.1);
+        _camGoal.set(0, isTruckShowcase ? 2.55 : 1.98, portraitDist);
+        _camLookGoal.set(0, isTruckShowcase ? 1.55 : 1.28, -0.4);
+      } else {
+        this.bikeRig.root.position.set(0.85, 0, 0.1);
+        _camGoal.set(
+          isTruckShowcase ? -1.15 : -0.85,
+          isTruckShowcase ? 2.55 : 1.95,
+          isTruckShowcase ? 6.9 : 5.4,
+        );
+        _camLookGoal.set(-0.55, isTruckShowcase ? 1.85 : 1.55, -2.0);
+      }
     }
 
     // Flicker exhaust flames subtly on Title/Garage idle so the bike feels alive!

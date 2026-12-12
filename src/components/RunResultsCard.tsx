@@ -4,6 +4,7 @@ import {
   Download,
   Flame,
   Gauge,
+  Home,
   MapPin,
   Play,
   Share2,
@@ -27,6 +28,7 @@ interface RunResultsCardProps {
   gpGlyphs: ControllerGlyphs | null;
   onOpenGarage: () => void;
   onPlayAgain: () => void;
+  onBackToTitle: () => void;
 }
 
 function drawResultsCardToCanvas(
@@ -270,6 +272,7 @@ export function RunResultsCard({
   gpGlyphs,
   onOpenGarage,
   onPlayAgain,
+  onBackToTitle,
 }: RunResultsCardProps) {
   const [shareStatus, setShareStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
@@ -519,6 +522,15 @@ export function RunResultsCard({
             )}
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onBackToTitle}
+          className="w-full py-2.5 bg-[#121622] hover:bg-[#1b2234] border-2 border-[#2a3248] hover:border-[#9aa3b2] text-[#c9d0dc] hover:text-[#f4efe6] font-display text-lg font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <Home className="w-4 h-4" />
+          <span>Back to Title</span>
+        </button>
       </div>
     </div>
   );

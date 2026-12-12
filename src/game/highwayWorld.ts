@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { getCutoutSpriteTexture, getOpaqueImageTexture, HORROR_ASSETS } from './cutoutTextures';
 import { buildMonsterFromRiderDef } from './models/monsterBuilder';
+import { buildSculptedWing, createTaperedTube, SculptMaterials } from './models/creatureSculpt';
+import { buildPool2AndBossCryptid } from './models/cryptidAnatomyB';
 import { HighwayBiomeId, RiderDef } from './types';
 
 export type HumanVehicleKind = 'sedan' | 'muscle' | 'van' | 'bike' | 'police';
@@ -2278,16 +2280,31 @@ export function disposeBossDemon(boss: BossDemonEntity): void {
 export function buildBossDemonMesh(): BossDemonEntity {
   const group = new THREE.Group();
   const disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = [];
+  const trackedSet = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
   const track = <T extends THREE.BufferGeometry | THREE.Material | THREE.Texture>(item: T): T => {
-    disposables.push(item);
+    if (!trackedSet.has(item)) {
+      trackedSet.add(item);
+      disposables.push(item);
+    }
     return item;
+  };
+  const trackSubtree = (rootObj: THREE.Object3D) => {
+    rootObj.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        if (node.geometry) track(node.geometry);
+        const matsArr = Array.isArray(node.material) ? node.material : [node.material];
+        for (const m of matsArr) {
+          if (m) track(m);
+        }
+      }
+    });
   };
 
   const obsidianMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x16070c,
-      roughness: 0.35,
-      metalness: 0.72,
+      roughness: 0.32,
+      metalness: 0.76,
     }),
   );
   const crimsonMat = track(
@@ -2318,26 +2335,110 @@ export function buildBossDemonMesh(): BossDemonEntity {
     }),
   );
 
-  // 1. Massive Hellfire Chopper chassis & glowing molten rear tire
-  const chassis = new THREE.Mesh(track(new THREE.BoxGeometry(1.7, 0.95, 4.4)), obsidianMat);
-  chassis.position.set(0, 1.0, 0);
+  // 1. Sculpted Hellfire Chopper fairing, raked front fork & glowing molten tires
+  const fairingShape = new THREE.Shape();
+  fairingShape.moveTo(-2.15, -0.25);
+  fairingShape.quadraticCurveTo(-1.85, 0.55, -0.75, 0.62);
+  fairingShape.lineTo(0.85, 0.44);
+  fairingShape.quadraticCurveTo(1.85, 0.4, 2.2, 0.02);
+  fairingShape.lineTo(1.85, -0.45);
+  fairingShape.lineTo(-1.85, -0.42);
+  fairingShape.closePath();
+
+  const fairingGeo = track(
+    new THREE.ExtrudeGeometry(fairingShape, {
+      depth: 1.38,
+      bevelEnabled: true,
+      bevelThickness: 0.16,
+      bevelSize: 0.14,
+      bevelSegments: 3,
+    }),
+  );
+  fairingGeo.center();
+  fairingGeo.rotateY(Math.PI / 2);
+  const chassis = new THREE.Mesh(fairingGeo, obsidianMat);
+  chassis.position.set(0, 1.05, 0);
   group.add(chassis);
 
+  // Glowing crimson trim ribs flanking the hell-chopper engine cowl
+  for (const side of [-1, 1] as const) {
+    const ribTube = new THREE.Mesh(
+      track(
+        createTaperedTube(
+          [
+            new THREE.Vector3(side * 0.82, 0.78, 1.55),
+            new THREE.Vector3(side * 0.92, 1.12, 0.1),
+            new THREE.Vector3(side * 0.72, 1.36, -1.65),
+          ],
+          0.075,
+          0.045,
+          10,
+          6,
+        ),
+      ),
+      crimsonMat,
+    );
+    group.add(ribTube);
+  }
+
   const rearTire = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.78, 0.78, 0.95, 16)),
+    track(new THREE.CylinderGeometry(0.82, 0.82, 1.0, 18)),
     obsidianMat,
   );
   rearTire.rotation.z = Math.PI / 2;
-  rearTire.position.set(0, 0.78, 1.65);
+  rearTire.position.set(0, 0.82, 1.65);
   group.add(rearTire);
 
-  const rearRimGlow = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.58, 0.1, 8, 18)),
-    track(new THREE.MeshBasicMaterial({ color: 0xff2a54 })),
+  const frontTire = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.72, 0.72, 0.56, 16)),
+    obsidianMat,
   );
+  frontTire.rotation.z = Math.PI / 2;
+  frontTire.position.set(0, 0.72, -1.95);
+  group.add(frontTire);
+
+  const rimGlowMat = track(new THREE.MeshBasicMaterial({ color: 0xff2a54 }));
+  const rearRimGlow = new THREE.Mesh(track(new THREE.TorusGeometry(0.58, 0.1, 8, 18)), rimGlowMat);
   rearRimGlow.rotation.y = Math.PI / 2;
-  rearRimGlow.position.set(0, 0.78, 1.65);
+  rearRimGlow.position.set(0, 0.82, 1.65);
   group.add(rearRimGlow);
+
+  // Raked hell-chopper forks & bullhorn handlebars
+  for (const side of [-1, 1] as const) {
+    const fork = new THREE.Mesh(
+      track(
+        createTaperedTube(
+          [
+            new THREE.Vector3(side * 0.34, 0.74, -1.95),
+            new THREE.Vector3(side * 0.34, 2.25, -1.12),
+          ],
+          0.065,
+          0.055,
+          6,
+          6,
+        ),
+      ),
+      hornMat,
+    );
+    group.add(fork);
+  }
+  const handlebar = new THREE.Mesh(
+    track(
+      createTaperedTube(
+        [
+          new THREE.Vector3(-0.98, 2.38, -0.92),
+          new THREE.Vector3(0, 2.24, -1.12),
+          new THREE.Vector3(0.98, 2.38, -0.92),
+        ],
+        0.055,
+        0.055,
+        8,
+        6,
+      ),
+    ),
+    hornMat,
+  );
+  group.add(handlebar);
 
   // Twin blazing exhaust flame cones roaring backward toward the player!
   const exhaustGeo = track(new THREE.ConeGeometry(0.32, 2.2, 10));
@@ -2348,46 +2449,59 @@ export function buildBossDemonMesh(): BossDemonEntity {
   exhaustR.position.set(0.78, 0.86, 2.8);
   group.add(exhaustL, exhaustR);
 
-  // 2. Towering Horned Demon Rider torso & spiked shoulders
-  const torso = new THREE.Mesh(track(new THREE.BoxGeometry(1.85, 1.9, 1.15)), crimsonMat);
-  torso.position.set(0, 2.35, 0.15);
-  group.add(torso);
+  // 2. Towering Sculpted Horned Demon Sovereign Rider (same organic sculpture as the unlockable rider, scaled up for Boss presence)
+  const demonSculptMats: SculptMaterials = {
+    body: crimsonMat,
+    sec: hornMat,
+    acc: track(
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a54,
+        emissive: 0xff2a54,
+        emissiveIntensity: 0.72,
+        roughness: 0.3,
+        metalness: 0.32,
+      }),
+    ),
+    leather: obsidianMat,
+    metal: hornMat,
+    bone: track(
+      new THREE.MeshStandardMaterial({
+        color: 0xebe5d5,
+        roughness: 0.46,
+        metalness: 0.08,
+      }),
+    ),
+    dark: obsidianMat,
+    eye: track(new THREE.MeshBasicMaterial({ color: 0xffd166 })),
+  };
 
-  const head = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.68, 1)), crimsonMat);
-  head.position.set(0, 3.65, 0.05);
-  group.add(head);
+  const demonBuilt = buildPool2AndBossCryptid('the_demon', 'mounted', demonSculptMats);
+  const demonRiderHolder = new THREE.Group();
+  // Procedural riders face +Z local; rotate PI so Boss Demon faces -Z down the highway ahead of the player
+  demonRiderHolder.rotation.y = Math.PI;
+  demonRiderHolder.position.set(0, 1.44, 0.18);
+  demonRiderHolder.scale.setScalar(1.92);
+  if (demonBuilt) {
+    // Detach rider's own smaller wings so the giant articulated Boss wingsGroup handles flapping without duplication
+    for (const w of demonBuilt.wings) {
+      w.parent?.remove(w);
+    }
+    demonRiderHolder.add(demonBuilt.root);
+    trackSubtree(demonRiderHolder);
+  }
+  group.add(demonRiderHolder);
 
-  // Sweeping twin giant horns
-  const hornGeo = track(new THREE.ConeGeometry(0.24, 1.75, 8));
-  const hornL = new THREE.Mesh(hornGeo, hornMat);
-  hornL.position.set(-0.76, 4.35, 0.05);
-  hornL.rotation.z = 0.62;
-  const hornR = new THREE.Mesh(hornGeo, hornMat);
-  hornR.position.set(0.76, 4.35, 0.05);
-  hornR.rotation.z = -0.62;
-  group.add(hornL, hornR);
-
-  // Flapping fiery bat-demon wings for unmistakable silhouette from 110m away!
+  // Flapping scalloped fiery bat-demon wings for unmistakable silhouette from 110m away!
   const wingsGroup = new THREE.Group();
-  wingsGroup.position.set(0, 2.75, 0.55);
-  const wingGeo = track(new THREE.BoxGeometry(2.6, 1.55, 0.14));
-  const wingMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xff2a54,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const wingL = new THREE.Mesh(wingGeo, wingMat);
-  wingL.position.set(-1.95, 0.45, 0.15);
-  wingL.rotation.z = 0.28;
-  wingL.rotation.y = 0.22;
-  const wingR = new THREE.Mesh(wingGeo, wingMat);
-  wingR.position.set(1.95, 0.45, 0.15);
-  wingR.rotation.z = -0.28;
-  wingR.rotation.y = -0.22;
-  wingsGroup.add(wingL, wingR);
+  wingsGroup.position.set(0, 2.95, 0.52);
+  for (const side of [-1, 1] as const) {
+    const wing = buildSculptedWing(side, 2.85, 2.25, 0x2b0711, 0xff2a54, 'demon');
+    // Slight sweep backward (+Z toward the chasing player) while extending outward along ±X
+    wing.rotation.y = -side * 0.24;
+    wing.position.set(side * 0.42, 0, 0);
+    wingsGroup.add(wing);
+  }
+  trackSubtree(wingsGroup);
   group.add(wingsGroup);
 
   // 3. Blazing Hellfire Ground Aura Pool & Catch Lock-On Ring

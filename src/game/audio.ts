@@ -125,9 +125,13 @@ const ENGINE_PROFILES: Record<Exclude<VehicleControlMode, 'on_foot'>, EngineProf
 
 const GEAR_THRESHOLDS = [0, 0.21, 0.41, 0.63, 0.84, 1.05];
 
+const SFX_STORAGE_KEY = 'cryptids_chrome_sfx_prefs_v1';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private sfxVolume = 1.0;
+  private sfxMasterGain: GainNode | null = null;
   private runningEngine = false;
   private muteListeners = new Set<(muted: boolean) => void>();
 
@@ -173,6 +177,67 @@ class SoundEngine {
   private currentGear = 1;
   private shiftDipUntil = 0;
 
+  constructor() {
+    this.loadSfxPrefs();
+  }
+
+  private loadSfxPrefs(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(SFX_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { sfxVolume?: unknown; muted?: unknown };
+      if (
+        typeof parsed.sfxVolume === 'number' &&
+        Number.isFinite(parsed.sfxVolume)
+      ) {
+        this.sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
+      }
+      if (typeof parsed.muted === 'boolean') {
+        this.muted = parsed.muted;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private saveSfxPrefs(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        SFX_STORAGE_KEY,
+        JSON.stringify({ sfxVolume: this.sfxVolume, muted: this.muted }),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private getSfxBus(ctx: AudioContext): GainNode {
+    if (!this.sfxMasterGain) {
+      this.sfxMasterGain = ctx.createGain();
+      this.sfxMasterGain.gain.value = this.muted ? 0 : this.sfxVolume;
+      this.sfxMasterGain.connect(ctx.destination);
+    }
+    return this.sfxMasterGain;
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  public setSfxVolume(val: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, val));
+    this.saveSfxPrefs();
+    if (this.sfxMasterGain && this.ctx) {
+      this.sfxMasterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.sfxVolume,
+        this.ctx.currentTime,
+        0.04,
+      );
+    }
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }
@@ -186,6 +251,14 @@ class SoundEngine {
 
   public setMuted(val: boolean): void {
     this.muted = val;
+    this.saveSfxPrefs();
+    if (this.sfxMasterGain && this.ctx) {
+      this.sfxMasterGain.gain.setTargetAtTime(
+        val ? 0 : this.sfxVolume,
+        this.ctx.currentTime,
+        0.04,
+      );
+    }
     if (this.engineMasterGain && this.ctx) {
       this.engineMasterGain.gain.setTargetAtTime(
         val || !this.runningEngine ? 0 : 1,
@@ -295,7 +368,7 @@ class SoundEngine {
 
       this.engineMasterGain = ctx.createGain();
       this.engineMasterGain.gain.value = 0;
-      this.engineMasterGain.connect(ctx.destination);
+      this.engineMasterGain.connect(this.getSfxBus(ctx));
 
       // --- 1. MULTI-CYLINDER COMBUSTION ENGINE CORE ---
       this.bank1Osc = ctx.createOscillator();
@@ -568,7 +641,7 @@ class SoundEngine {
       const bus = ctx.createGain();
       bus.gain.value = this.muted || !this.runningEngine ? 0 : 1;
       bus.connect(comp);
-      comp.connect(ctx.destination);
+      comp.connect(this.getSfxBus(ctx));
       this.sirenBusGain = bus;
     }
     return this.sirenBusGain;
@@ -851,7 +924,7 @@ class SoundEngine {
 
     osc.connect(bp);
     bp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxBus(ctx));
     osc.start(now);
     osc.stop(now + 0.78);
   }
@@ -904,7 +977,7 @@ class SoundEngine {
       osc2.connect(lp);
       sub.connect(lp);
       lp.connect(revBus);
-      revBus.connect(ctx.destination);
+      revBus.connect(this.getSfxBus(ctx));
 
       osc1.start(now);
       osc2.start(now);
@@ -928,7 +1001,7 @@ class SoundEngine {
       airG.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
       air.connect(airBp);
       airBp.connect(airG);
-      airG.connect(ctx.destination);
+      airG.connect(this.getSfxBus(ctx));
       air.start(now);
       air.stop(now + 0.48);
     } else if (kind === 'highbeam_loom') {
@@ -941,7 +1014,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.18, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxBus(ctx));
       osc.start(now);
       osc.stop(now + 0.4);
     } else if (kind === 'prop_havoc') {
@@ -960,7 +1033,7 @@ class SoundEngine {
           now + idx * 0.04 + 0.2,
         );
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.getSfxBus(ctx));
         osc.start(now + idx * 0.04);
         osc.stop(now + idx * 0.04 + 0.22);
       });
@@ -983,7 +1056,7 @@ class SoundEngine {
       osc.connect(lp);
       osc2.connect(lp);
       lp.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxBus(ctx));
       osc.start(now);
       osc2.start(now);
       osc.stop(now + 0.66);
@@ -1006,7 +1079,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxBus(ctx));
       noise.start(now);
     }
   }
@@ -1034,7 +1107,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxBus(ctx));
     noise.start(now);
 
     // Rising combo chime
@@ -1047,7 +1120,7 @@ class SoundEngine {
     cg.gain.setValueAtTime(0.12, now + 0.04);
     cg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     chime.connect(cg);
-    cg.connect(ctx.destination);
+    cg.connect(this.getSfxBus(ctx));
     chime.start(now + 0.04);
     chime.stop(now + 0.28);
   }
@@ -1065,7 +1138,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxBus(ctx));
     osc.start(now);
     osc.stop(now + 0.24);
   }
@@ -1091,7 +1164,7 @@ class SoundEngine {
     wg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     whoosh.connect(bp);
     bp.connect(wg);
-    wg.connect(ctx.destination);
+    wg.connect(this.getSfxBus(ctx));
     whoosh.start(now);
     whoosh.stop(now + 0.34);
 
@@ -1117,7 +1190,7 @@ class SoundEngine {
 
     voice.connect(formant);
     formant.connect(vg);
-    vg.connect(ctx.destination);
+    vg.connect(this.getSfxBus(ctx));
     voice.start(yellStart);
     voice.stop(yellStart + 0.68);
   }
@@ -1142,7 +1215,7 @@ class SoundEngine {
       hg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       horn.connect(lp);
       lp.connect(hg);
-      hg.connect(ctx.destination);
+      hg.connect(this.getSfxBus(ctx));
       horn.start(now);
       horn.stop(now + 0.3);
     });
@@ -1155,7 +1228,7 @@ class SoundEngine {
     tg.gain.setValueAtTime(0.24, now);
     tg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     thud.connect(tg);
-    tg.connect(ctx.destination);
+    tg.connect(this.getSfxBus(ctx));
     thud.start(now);
     thud.stop(now + 0.2);
   }
@@ -1174,7 +1247,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.15, now + i * 0.08);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.34);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxBus(ctx));
       osc.start(now + i * 0.08);
       osc.stop(now + i * 0.08 + 0.36);
     });
@@ -1193,7 +1266,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxBus(ctx));
     osc.start(now);
     osc.stop(now + 0.2);
   }
@@ -1217,7 +1290,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.34 : 0.22));
     osc.connect(lp);
     lp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxBus(ctx));
     osc.start(now);
     osc.stop(now + 0.36);
 
@@ -1227,7 +1300,7 @@ class SoundEngine {
     cg.gain.setValueAtTime(heavy ? 0.26 : 0.16, now);
     cg.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.24 : 0.15));
     crunch.connect(cg);
-    cg.connect(ctx.destination);
+    cg.connect(this.getSfxBus(ctx));
     crunch.start(now);
     crunch.stop(now + 0.26);
   }
@@ -1253,7 +1326,7 @@ class SoundEngine {
     wg.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
     whoosh.connect(bp);
     bp.connect(wg);
-    wg.connect(ctx.destination);
+    wg.connect(this.getSfxBus(ctx));
     whoosh.start(now);
     whoosh.stop(now + 0.58);
 
@@ -1267,7 +1340,7 @@ class SoundEngine {
     tg.gain.linearRampToValueAtTime(0.055, now + 0.08);
     tg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     turbo.connect(tg);
-    tg.connect(ctx.destination);
+    tg.connect(this.getSfxBus(ctx));
     turbo.start(now);
     turbo.stop(now + 0.44);
   }
@@ -1288,7 +1361,7 @@ class SoundEngine {
         now + i * 0.055 + 0.1,
       );
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxBus(ctx));
       osc.start(now + i * 0.055);
       osc.stop(now + i * 0.055 + 0.12);
     });

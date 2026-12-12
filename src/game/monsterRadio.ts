@@ -71,7 +71,7 @@ export const RADIO_STATIONS: RadioStation[] = [
     djLines: [
       'Broadcasting live from the bridge under the red moon...',
       'Keep your high-beams cursed and your combo climbing.',
-      'All 51 cryptids tuned in across the pine expressway.',
+      'All 52 cryptids tuned in across the pine expressway.',
     ],
   },
   {
