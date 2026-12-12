@@ -187,6 +187,7 @@ export interface CosmeticDef {
 export interface EquippedLoadout {
   rider: RiderId;
   bike: BikeId;
+  driveSecretTruck?: boolean;
   parts: Record<PartSlot, string>;
   activeScare: ScareMechanicId;
   cosmetics: CosmeticId[];
@@ -202,6 +203,7 @@ export interface PlayerSave {
   runsCompleted: number;
   unlockedRiders: RiderId[];
   rescuedRiders: RiderId[];
+  unlockedSecretTruck: boolean;
   unlockedBikes: BikeId[];
   unlockedParts: string[];
   scareLevels: Record<ScareMechanicId, number>;
@@ -315,6 +317,7 @@ export interface HudSnapshot {
   nitroFrac: number;
   nitroActive: boolean;
   controlMode: VehicleControlMode;
+  drivingSecretTruck: boolean;
   vehicleLabel: string;
   hijackTargetLabel: string | null;
   hijackCooldownSec: number;

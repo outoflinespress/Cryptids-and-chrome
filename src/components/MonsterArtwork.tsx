@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { RiderDef } from '../game/types';
 
 interface MonsterArtworkProps {
@@ -10,18 +10,19 @@ interface MonsterArtworkProps {
 /**
  * Renders the authentic coloring-book card illustration cropped cleanly
  * from the uploaded Out of Lines Press Free Pack & Pool Card sheets,
- * with a crisp styled SVG fallback if an image fails to load.
+ * framed in full (never sliced or cut off) with a crisp SVG fallback.
  */
 export function MonsterArtwork({ rider, className = '', locked = false }: MonsterArtworkProps) {
   const [errored, setErrored] = useState(false);
+  const clipId = `monster-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { sheet, sheetW, sheetH, x, y, w, h } = rider.art;
 
   if (rider.bossExclusive) {
     return (
-      <div className={`relative overflow-hidden bg-[#1a070d] ${className}`}>
+      <div className={`relative overflow-hidden bg-[#120408] ${className}`}>
         <svg
           viewBox="0 0 240 280"
-          preserveAspectRatio="xMidYMid slice"
+          preserveAspectRatio="xMidYMid meet"
           className={`w-full h-full block transition-transform duration-200 ${
             locked ? 'grayscale contrast-125 brightness-50' : ''
           }`}
@@ -128,20 +129,27 @@ export function MonsterArtwork({ rider, className = '', locked = false }: Monste
   }
 
   return (
-    <div className={`relative overflow-hidden bg-[#f4efe6] ${className}`}>
+    <div className={`relative overflow-hidden bg-[#0d1018] p-1 ${className}`}>
       <svg
         viewBox={`${x} ${y} ${w} ${h}`}
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="xMidYMid meet"
         className={`w-full h-full block transition-transform duration-200 ${
           locked ? 'grayscale contrast-125 brightness-50' : 'contrast-110'
         }`}
         role="img"
         aria-label={`${rider.name} coloring book illustration`}
       >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={x} y={y} width={w} height={h} />
+          </clipPath>
+        </defs>
+        <rect x={x} y={y} width={w} height={h} fill="#f4efe6" />
         <image
           href={sheet}
           width={sheetW}
           height={sheetH}
+          clipPath={`url(#${clipId})`}
           onError={() => setErrored(true)}
         />
       </svg>

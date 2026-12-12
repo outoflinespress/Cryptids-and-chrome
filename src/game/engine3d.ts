@@ -9,6 +9,7 @@ import {
   getScareMechanic,
   RIDERS,
   SCARE_MECHANICS,
+  SECRET_MONSTER_TRUCK,
 } from './catalog';
 import {
   applyBiomeToWorld,
@@ -221,6 +222,7 @@ export class CryptidGame3DEngine {
   private hp = 4;
   private maxHp = 4;
   private invulnTimer = 0;
+  private barrierImpactCooldown = 0;
   private damageFlash = 0;
   private hitstopTimer = 0;
   private shakeIntensity = 0;
@@ -600,8 +602,16 @@ export class CryptidGame3DEngine {
     this.underglowPointLight.intensity = boosting ? 12.5 : 7.5;
   }
 
+  private isSecretTruckRun(): boolean {
+    return Boolean(this.save.unlockedSecretTruck && this.save.equipped.driveSecretTruck);
+  }
+
+  private isDrivingSecretTruck(): boolean {
+    return this.isSecretTruckRun() && this.controlMode === 'own_bike';
+  }
+
   private getVisualBuildKey(eq: PlayerSave['equipped']): string {
-    return `${eq.rider}|${eq.bike}|${eq.parts.exhaust}|${eq.parts.wheels}|${eq.parts.headlight}|${eq.parts.nitro}|${eq.cosmetics.join(',')}`;
+    return `${eq.driveSecretTruck ? 'TRUCK' : eq.rider}|${eq.bike}|${eq.parts.exhaust}|${eq.parts.wheels}|${eq.parts.headlight}|${eq.parts.nitro}|${eq.cosmetics.join(',')}`;
   }
 
   public syncSave(newSave: PlayerSave): void {
@@ -665,6 +675,7 @@ export class CryptidGame3DEngine {
     this.maxHp = this.stats.maxHp;
     this.hp = this.maxHp;
     this.invulnTimer = 0;
+    this.barrierImpactCooldown = 0;
     this.damageFlash = 0;
     this.hitstopTimer = 0;
     this.shakeIntensity = 0;
@@ -752,7 +763,9 @@ export class CryptidGame3DEngine {
     const available = this.save.dread + this.dreadThisRun;
     if (available < cost) return false;
 
-    if (action === 'crash_shield' && this.crashShieldActive) return false;
+    if (action === 'crash_shield' && (this.crashShieldActive || this.isDrivingSecretTruck())) {
+      return false;
+    }
     if (action === 'speed_burst' && this.speedBurstTimer > 0.25) return false;
     if (action === 'cage_break' && (!this.captiveTruck || this.captiveTruck.freed)) {
       return false;
@@ -912,18 +925,25 @@ export class CryptidGame3DEngine {
     if (this.screen !== 'PLAYING') return;
     if (this.signatureCooldown > 0) return;
 
+    const drivingTruck = this.isDrivingSecretTruck();
     const rider = getRider(this.save.equipped.rider);
+    const sigName = drivingTruck ? SECRET_MONSTER_TRUCK.signatureName : rider.signatureName;
+    const sigColor = drivingTruck ? SECRET_MONSTER_TRUCK.signatureColor : rider.signatureColor;
+    const sigBaseCd = drivingTruck
+      ? SECRET_MONSTER_TRUCK.signatureCooldown
+      : rider.signatureCooldown;
+
     const darkCd = this.darknessTimer > 0 && this.stats.darkSpeedBonus > 0 ? 0.75 : 1;
-    this.signatureCooldown = rider.signatureCooldown * this.stats.scareCooldownMult * darkCd;
+    this.signatureCooldown = sigBaseCd * this.stats.scareCooldownMult * darkCd;
 
     soundEngine.playScare('signature', this.controlMode === 'on_foot');
     gamepadManager.rumble(0.85, 0.65, 240);
     _v1.set(this.playerX, 0.3, 0);
     const radius = (22 + this.stats.scareRadiusBonus) * this.stats.scareRadiusMult;
 
-    this.spawnShockwave(_v1, radius, rider.signatureColor, false, 0.72);
+    this.spawnShockwave(_v1, radius, sigColor, false, 0.72);
     this.spawnShockwave(_v1, radius * 0.65, '#F4EFE6', false, 0.48);
-    this.spawnSparkBurst(_v1, rider.signatureColor, 20);
+    this.spawnSparkBurst(_v1, sigColor, 20);
 
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.68);
     this.hitstopTimer = 0.045;
@@ -931,9 +951,9 @@ export class CryptidGame3DEngine {
     else this.wheelieTimer = 0.7;
 
     this.pushCallout(
-      rider.signatureName.toUpperCase() + '!',
-      'CRYPTID SIGNATURE',
-      rider.signatureColor,
+      sigName.toUpperCase() + '!',
+      drivingTruck ? 'MONSTER TRUCK SIGNATURE' : 'CRYPTID SIGNATURE',
+      sigColor,
       50,
       34,
     );
@@ -945,7 +965,7 @@ export class CryptidGame3DEngine {
       1.55,
       true,
       undefined,
-      rider.signatureColor,
+      sigColor,
     );
     this.nitroFrac = Math.min(1, this.nitroFrac + 0.25);
   }
@@ -1026,15 +1046,20 @@ export class CryptidGame3DEngine {
 
     // 3. Only toggle Own Custom Bike <-> On-Foot when NO rescue or hijack target is in range!
     if (this.controlMode === 'on_foot') {
-      // Recall & vault back onto your custom motorcycle!
+      // Recall & vault back onto your custom motorcycle or Bigfoot's monster truck!
       this.controlMode = 'own_bike';
       this.clearStolenVehicleMesh();
       this.attachMonsterForMode('own_bike');
       this.leapAnimTimer = 0.38;
       this.playerSpeed = Math.max(this.playerSpeed, this.stats.topSpeed * 0.75);
       soundEngine.playHijackLeap();
-      this.pushCallout('BACK ON CHROME!', 'ARMORED & FAST', '#8CFF2E', 50, 42);
-      this.setToast('Back in your custom saddle — Armored & Ready!', 1.8);
+      if (this.isSecretTruckRun()) {
+        this.pushCallout("BACK IN BIGFOOT'S TRUCK!", 'INVINCIBLE MONSTER RIG', '#FF7A29', 50, 42);
+        this.setToast('Back behind the wheel of SNITCHES GET STITCHES — Invincible!', 2.0);
+      } else {
+        this.pushCallout('BACK ON CHROME!', 'ARMORED & FAST', '#8CFF2E', 50, 42);
+        this.setToast('Back in your custom saddle — Armored & Ready!', 1.8);
+      }
     } else {
       // Leap OFF vehicle onto the highway on foot!
       this.controlMode = 'on_foot';
@@ -1769,6 +1794,8 @@ export class CryptidGame3DEngine {
   }
 
   private takeDamage(baseAmount: number, reason: string): void {
+    // Bigfoot's secret monster truck is completely invincible — Integrity never drops!
+    if (this.isDrivingSecretTruck()) return;
     if (this.invulnTimer > 0) return;
 
     // Dread Bank Crash Shield absorbs 1 full crash with zero HP loss & preserves streaks!
@@ -1948,6 +1975,7 @@ export class CryptidGame3DEngine {
     for (const rw of this.bikeRig.rearWheels) rw.rotation.x += dt * 7;
     this.animateMonsterDetails(dt, 0.35);
 
+    const isTruckShowcase = this.isSecretTruckRun();
     if (this.screen === 'GARAGE') {
       // Dynamically frame the selected rider & bike dead-center in the open LEFT viewport
       // beside the right-anchored Garage panel across all desktop widths!
@@ -1959,15 +1987,15 @@ export class CryptidGame3DEngine {
 
       const viewW = this.container.clientWidth || window.innerWidth;
       const panelW = viewW >= 1280 ? 740 : viewW >= 1024 ? 680 : 0;
-      const dist = 5.6;
+      const dist = isTruckShowcase ? 7.1 : 5.6;
       const targetFov = 54;
       const halfW =
         dist * Math.tan(THREE.MathUtils.degToRad(targetFov / 2)) * this.camera.aspect;
       // Place rider at the horizontal center of the open left window (NDC = -panelW / viewW)
       const camOffsetX = panelW > 0 ? (panelW / Math.max(1, viewW)) * halfW : 0;
 
-      _camGoal.set(camOffsetX, 1.85, dist);
-      _camLookGoal.set(camOffsetX, 1.62, 0);
+      _camGoal.set(camOffsetX, isTruckShowcase ? 2.45 : 1.85, dist);
+      _camLookGoal.set(camOffsetX, isTruckShowcase ? 1.85 : 1.62, 0);
     } else {
       // Heroic Title cover shot: your 3D monster roaring down the haunted pine highway
       // framed right against the giant illustrated harvest moon!
@@ -1976,8 +2004,12 @@ export class CryptidGame3DEngine {
       this.bikeRig.root.position.set(0.85, 0, 0.1);
       this.bikeRig.root.rotation.set(0, Math.PI + sway, 0);
       this.bikeRig.bodyGroup.rotation.z = Math.sin(this.elapsed * 1.1) * 0.035;
-      _camGoal.set(-0.85, 1.95, 5.4);
-      _camLookGoal.set(-0.65, 1.55, -2.0);
+      _camGoal.set(
+        isTruckShowcase ? -1.15 : -0.85,
+        isTruckShowcase ? 2.55 : 1.95,
+        isTruckShowcase ? 6.9 : 5.4,
+      );
+      _camLookGoal.set(-0.55, isTruckShowcase ? 1.85 : 1.55, -2.0);
     }
 
     // Flicker exhaust flames subtly on Title/Garage idle so the bike feels alive!
@@ -2165,16 +2197,52 @@ export class CryptidGame3DEngine {
 
     this.playerSpeed = THREE.MathUtils.damp(this.playerSpeed, targetSpeed, 3.2, dt);
     this.playerVx = THREE.MathUtils.damp(this.playerVx, steer * modeSteer, 11, dt);
+    if (this.barrierImpactCooldown > 0) {
+      this.barrierImpactCooldown = Math.max(0, this.barrierImpactCooldown - dt);
+    }
+    const drivingTruck = this.isDrivingSecretTruck();
+    const edgeMargin = drivingTruck ? 1.35 : 0.85;
+    const rawNextX = this.playerX + this.playerVx * dt;
+    if (
+      drivingTruck &&
+      Math.abs(rawNextX) >= ROAD_HALF_WIDTH - edgeMargin &&
+      Math.abs(this.playerVx) > 2.2 &&
+      this.barrierImpactCooldown <= 0
+    ) {
+      // Monster truck scrapes & shoves off highway guardrails with brief slowdown & zero damage!
+      const railSide = Math.sign(rawNextX) || 1;
+      this.barrierImpactCooldown = 0.5;
+      this.playerSpeed = Math.max(16, this.playerSpeed * 0.88);
+      this.playerVx = -railSide * 6.5;
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.36);
+      soundEngine.playHit(false);
+      gamepadManager.rumble(0.45, 0.65, 120);
+      _v1.set(railSide * (ROAD_HALF_WIDTH - 0.4), 1.0, -0.6);
+      this.spawnSparkBurst(_v1, '#FF9F1C', 14);
+    }
     this.playerX = THREE.MathUtils.clamp(
-      this.playerX + this.playerVx * dt,
-      -ROAD_HALF_WIDTH + 0.85,
-      ROAD_HALF_WIDTH - 0.85,
+      rawNextX,
+      -ROAD_HALF_WIDTH + edgeMargin,
+      ROAD_HALF_WIDTH - edgeMargin,
     );
 
     // Distance & highway scrolling
     this.distanceMeters += this.playerSpeed * dt;
     this.world.roadTexture.offset.y -= (this.playerSpeed * dt) / 19.2;
     this.scrollScenery(dt, this.playerSpeed);
+
+    // Monster truck plows straight through roadside barrels / obstacles with brief slowdown & zero damage!
+    if (drivingTruck) {
+      for (const prop of this.world.props) {
+        if (prop.triggered || prop.kind !== 'barrel') continue;
+        if (Math.abs(prop.x - this.playerX) < 2.8 && Math.abs(prop.z) < 3.4) {
+          this.triggerRoadsideProp(prop, 1.0);
+          this.playerSpeed = Math.max(16, this.playerSpeed * 0.86);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.42);
+          gamepadManager.rumble(0.5, 0.7, 130);
+        }
+      }
+    }
 
     const mph = Math.round(this.playerSpeed * 2.15);
     if (mph > this.maxMph) this.maxMph = mph;
@@ -2185,13 +2253,13 @@ export class CryptidGame3DEngine {
       this.hijackThrowTimer > 0
         ? Math.sin((this.hijackThrowTimer / 0.52) * Math.PI * 1.35) * this.hijackThrowSide
         : 0;
-    const targetLean = steer * 0.22;
+    const targetLean = steer * (drivingTruck ? 0.1 : 0.22);
     this.bikeLean = THREE.MathUtils.damp(this.bikeLean, targetLean, 10, dt);
 
     if (this.controlMode === 'own_bike' || this.controlMode === 'stolen_bike') {
       this.bikeRig.root.position.set(this.playerX, leapY, 0);
       this.bikeRig.bodyGroup.rotation.z = this.bikeLean - throwWhip * 0.24;
-      const wPitch = this.wheelieTimer > 0 ? -0.34 : 0;
+      const wPitch = this.wheelieTimer > 0 ? (drivingTruck ? -0.18 : -0.34) : 0;
       this.bikeRig.bodyGroup.rotation.x = THREE.MathUtils.damp(
         this.bikeRig.bodyGroup.rotation.x,
         wPitch,
@@ -2200,7 +2268,7 @@ export class CryptidGame3DEngine {
       );
       this.bikeRig.steerGroup.rotation.y = THREE.MathUtils.damp(
         this.bikeRig.steerGroup.rotation.y,
-        -steer * 0.3,
+        -steer * (drivingTruck ? 0.18 : 0.3),
         12,
         dt,
       );
@@ -2539,8 +2607,10 @@ export class CryptidGame3DEngine {
       }
 
       // Collision check with player (combined player + vehicle widths & swept Z so fast passes never tunnel)
-      const playerHalfW =
-        this.controlMode === 'on_foot'
+      const drivingSecretTruck = this.isDrivingSecretTruck();
+      const playerHalfW = drivingSecretTruck
+        ? 1.5
+        : this.controlMode === 'on_foot'
           ? 0.55
           : this.controlMode === 'own_bike' || this.controlMode === 'stolen_bike'
             ? 0.65
@@ -2561,7 +2631,28 @@ export class CryptidGame3DEngine {
       const hitL = v.kind === 'bike' ? 2.2 : v.kind === 'van' ? 3.8 : 3.5;
       const zOverlap = Math.max(prevZ, v.z) >= -hitL && Math.min(prevZ, v.z) <= hitL;
       if (dx < hitW && zOverlap && this.leapAnimTimer <= 0.05) {
-        if ((this.nitroActive || this.speedBurstTimer > 0) && this.controlMode !== 'on_foot' && !v.isPolice) {
+        if (drivingSecretTruck) {
+          // Bigfoot's monster truck plows straight through traffic, shoving vehicles aside with brief slowdown & zero damage!
+          const pushDir = v.x >= this.playerX ? 1 : -1;
+          v.shieldActive = false;
+          if (v.shieldRing) v.shieldRing.visible = false;
+          if (v.spotlightCone) v.spotlightCone.visible = false;
+          v.x = THREE.MathUtils.clamp(
+            v.x + pushDir * 1.5,
+            -ROAD_HALF_WIDTH + 1.0,
+            ROAD_HALF_WIDTH - 1.0,
+          );
+          this.wreckVehicle(v, 1.15);
+          v.driftVx = pushDir * 24;
+          v.spinVel = pushDir * 11;
+          this.nearMissStreak = 0;
+          this.playerSpeed = Math.max(16, this.playerSpeed * 0.78);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
+          soundEngine.playHit(false);
+          gamepadManager.rumble(0.75, 0.85, 190);
+          _v1.set((v.x + this.playerX) * 0.5, 1.2, 0);
+          this.spawnSparkBurst(_v1, '#FF7A29', 18);
+        } else if ((this.nitroActive || this.speedBurstTimer > 0) && this.controlMode !== 'on_foot' && !v.isPolice) {
           // Active Nitro or Dread Speed Burst plows straight through civilian vehicles into a wreck!
           this.wreckVehicle(v, 1.25);
         } else {
@@ -2721,8 +2812,9 @@ export class CryptidGame3DEngine {
       if (nearTruck) truck.hijackRing.rotation.z += dt * 3;
 
       // Solid bumper collision with armored prison truck body (matches 7.6m wide truck sprite)
-      const truckPlayerHalfW =
-        this.controlMode === 'on_foot'
+      const truckPlayerHalfW = this.isDrivingSecretTruck()
+        ? 1.5
+        : this.controlMode === 'on_foot'
           ? 0.55
           : this.controlMode === 'own_bike' || this.controlMode === 'stolen_bike'
             ? 0.65
@@ -2737,7 +2829,21 @@ export class CryptidGame3DEngine {
           ROAD_HALF_WIDTH - 0.85,
         );
         this.playerVx = pushDir * 9.0;
-        this.takeDamage(1, 'ARMORED TRUCK');
+        if (this.isDrivingSecretTruck()) {
+          // Shove against armored captive truck: briefly slow down & crack the cage lock with zero damage!
+          this.playerSpeed = Math.max(16, this.playerSpeed * 0.82);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.55);
+          soundEngine.playHit(false);
+          gamepadManager.rumble(0.7, 0.85, 180);
+          _v1.set((truck.x + this.playerX) * 0.5, 1.4, 0);
+          this.spawnSparkBurst(_v1, '#FF7A29', 16);
+          if (this.invulnTimer <= 0) {
+            this.invulnTimer = 0.65;
+            this.damageCaptiveTruck(28, 'MONSTER TRUCK RAM!');
+          }
+        } else {
+          this.takeDamage(1, 'ARMORED TRUCK');
+        }
       }
 
       if ((truck.freed && truck.freedTimer <= 0) || truck.z > 42) {
@@ -3802,22 +3908,33 @@ export class CryptidGame3DEngine {
 
   private updateChaseCamera(dt: number): void {
     const isFoot = this.controlMode === 'on_foot';
+    const isMonsterTruck = this.isDrivingSecretTruck();
     const isFourWheeler =
       this.controlMode === 'stolen_sedan' ||
       this.controlMode === 'stolen_muscle' ||
       this.controlMode === 'stolen_police' ||
       this.controlMode === 'stolen_van';
-    const zBack = this.nitroActive
-      ? 7.2
+    const zBack = isMonsterTruck
+      ? this.nitroActive
+        ? 9.2
+        : 8.2
+      : this.nitroActive
+        ? 7.2
+        : isFoot
+          ? 5.4
+          : isFourWheeler
+            ? 6.8
+            : 6.2;
+    const height = isMonsterTruck
+      ? 4.65
       : isFoot
-        ? 5.4
+        ? 2.85
         : isFourWheeler
-          ? 6.8
-          : 6.2;
-    const height = isFoot ? 2.85 : isFourWheeler ? 3.55 : 3.15;
+          ? 3.55
+          : 3.15;
 
     _camGoal.set(this.playerX * 0.88, height, zBack);
-    _camLookGoal.set(this.playerX * 0.92, 1.45, -28);
+    _camLookGoal.set(this.playerX * 0.92, isMonsterTruck ? 1.95 : 1.45, -28);
 
     if (this.shakeIntensity > 0.01) {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.5);
@@ -3906,7 +4023,9 @@ export class CryptidGame3DEngine {
   private getVehicleLabel(): string {
     switch (this.controlMode) {
       case 'own_bike':
-        return getBike(this.save.equipped.bike).name;
+        return this.isSecretTruckRun()
+          ? SECRET_MONSTER_TRUCK.name
+          : getBike(this.save.equipped.bike).name;
       case 'stolen_sedan':
         return 'Stolen Sedan';
       case 'stolen_muscle':
@@ -3923,6 +4042,7 @@ export class CryptidGame3DEngine {
   }
 
   private emitHud(): void {
+    const drivingSecretTruck = this.isDrivingSecretTruck();
     const rider = getRider(this.save.equipped.rider);
     const scareSlots: ScareSlotState[] = SCARE_MECHANICS.map((m) => {
       const level = this.save.scareLevels[m.id] ?? 0;
@@ -3940,7 +4060,10 @@ export class CryptidGame3DEngine {
       };
     });
 
-    const sigMax = Math.max(0.5, rider.signatureCooldown * this.stats.scareCooldownMult);
+    const activeSigCooldown = drivingSecretTruck
+      ? SECRET_MONSTER_TRUCK.signatureCooldown
+      : rider.signatureCooldown;
+    const sigMax = Math.max(0.5, activeSigCooldown * this.stats.scareCooldownMult);
 
     let captiveInfo: CaptiveHudInfo | null = null;
     if (this.captiveTruck && !this.captiveTruck.freed) {
@@ -4023,6 +4146,7 @@ export class CryptidGame3DEngine {
       nitroFrac: this.nitroFrac,
       nitroActive: this.nitroActive,
       controlMode: this.controlMode,
+      drivingSecretTruck,
       vehicleLabel: this.getVehicleLabel(),
       hijackTargetLabel,
       hijackCooldownSec: this.hijackCooldown,
@@ -4048,9 +4172,13 @@ export class CryptidGame3DEngine {
           } satisfies BossChaseHudInfo)
         : null,
       rescuedThisRun: [...this.rescuedThisRun],
-      signatureName: rider.signatureName,
+      signatureName: drivingSecretTruck
+        ? SECRET_MONSTER_TRUCK.signatureName
+        : rider.signatureName,
       signatureReadyFrac: THREE.MathUtils.clamp(1 - this.signatureCooldown / sigMax, 0, 1),
-      signatureColor: rider.signatureColor,
+      signatureColor: drivingSecretTruck
+        ? SECRET_MONSTER_TRUCK.signatureColor
+        : rider.signatureColor,
       scareSlots,
       wantedStars: this.wantedStars,
       wantedHeatFrac,

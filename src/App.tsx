@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Film,
   Gamepad2,
   Play,
   RotateCcw,
   Trash2,
+  Trophy,
+  Truck,
   Volume2,
   VolumeX,
   Wrench,
+  X,
 } from 'lucide-react';
 import { GarageModal } from './components/GarageModal';
 import { HudOverlay } from './components/HudOverlay';
+import { IntroMovieOverlay, type IntroPhase } from './components/IntroMovieOverlay';
 import { MonsterArtwork } from './components/MonsterArtwork';
 import { MonsterRadioWidget } from './components/MonsterRadioWidget';
+import { MonsterTruckArtwork } from './components/MonsterTruckArtwork';
 import { RunResultsCard } from './components/RunResultsCard';
 import { soundEngine } from './game/audio';
 import {
@@ -26,9 +32,11 @@ import {
   DEFAULT_SAVE,
   getBike,
   getRider,
+  hasUnlockedAllCryptids,
   loadSave,
   persistSave,
   RIDERS,
+  SECRET_MONSTER_TRUCK,
 } from './game/catalog';
 import { CryptidGame3DEngine, type TouchControlId } from './game/engine3d';
 import {
@@ -46,12 +54,14 @@ export default function App() {
   const engineRef = useRef<CryptidGame3DEngine | null>(null);
 
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
+  const [introPhase, setIntroPhase] = useState<IntroPhase>('PROMPT');
   const [screen, setScreen] = useState<GameScreen>('TITLE');
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [summary, setSummary] = useState<RunSummaryData | null>(null);
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showTruckUnlockBanner, setShowTruckUnlockBanner] = useState(false);
   const [controllerInfo, setControllerInfo] = useState<ControllerInfo>(() =>
     gamepadManager.getInfo(),
   );
@@ -59,8 +69,15 @@ export default function App() {
   const saveRef = useRef(save);
   saveRef.current = save;
 
+  const prevSecretTruckUnlockedRef = useRef(save.unlockedSecretTruck);
+
   const screenRef = useRef(screen);
   screenRef.current = screen;
+
+  const introPhaseRef = useRef(introPhase);
+  introPhaseRef.current = introPhase;
+
+  const introEndedAtRef = useRef(0);
 
   const menuActionsRef = useRef<{
     startRun: () => void;
@@ -78,9 +95,28 @@ export default function App() {
     return gamepadManager.subscribe(setControllerInfo);
   }, []);
 
+  // Celebrate when the player unlocks the final cryptid and earns Bigfoot's monster truck
+  useEffect(() => {
+    if (save.unlockedSecretTruck && !prevSecretTruckUnlockedRef.current) {
+      prevSecretTruckUnlockedRef.current = true;
+      setShowTruckUnlockBanner(true);
+      soundEngine.playRescueFanfare();
+      gamepadManager.rumble(0.85, 0.9, 320);
+    } else if (!save.unlockedSecretTruck) {
+      prevSecretTruckUnlockedRef.current = false;
+      setShowTruckUnlockBanner(false);
+    }
+  }, [save.unlockedSecretTruck]);
+
   const updateSave = useCallback((updater: (prev: PlayerSave) => PlayerSave) => {
     setSave((prev) => {
-      const next = updater(prev);
+      const updated = updater(prev);
+      const unlockedSecretTruck =
+        updated.unlockedSecretTruck || hasUnlockedAllCryptids(updated.unlockedRiders);
+      const next: PlayerSave =
+        unlockedSecretTruck === updated.unlockedSecretTruck
+          ? updated
+          : { ...updated, unlockedSecretTruck };
       persistSave(next);
       return next;
     });
@@ -108,10 +144,13 @@ export default function App() {
           const rescued = prev.rescuedRiders.includes(riderId)
             ? prev.rescuedRiders
             : [...prev.rescuedRiders, riderId];
+          const unlockedSecretTruck =
+            prev.unlockedSecretTruck || hasUnlockedAllCryptids(unlocked);
           const next: PlayerSave = {
             ...prev,
             unlockedRiders: unlocked,
             rescuedRiders: rescued,
+            unlockedSecretTruck,
           };
           persistSave(next);
           return next;
@@ -162,6 +201,12 @@ export default function App() {
         monsterRadio.togglePower();
       },
       onGamepadMenu: (gp: GamepadFrameState) => {
+        if (
+          introPhaseRef.current !== 'DONE' ||
+          performance.now() < introEndedAtRef.current
+        ) {
+          return;
+        }
         const curScreen = screenRef.current;
         const { justPressed } = gp;
         if (justPressed.radioNext) monsterRadio.nextStation();
@@ -235,14 +280,31 @@ export default function App() {
 
   const cycleQuickRider = useCallback(
     (dir: -1 | 1) => {
-      const unlocked = saveRef.current.unlockedRiders;
-      if (unlocked.length <= 1) return;
-      const idx = Math.max(0, unlocked.indexOf(saveRef.current.equipped.rider));
-      const nextId = unlocked[(idx + dir + unlocked.length) % unlocked.length];
+      const cur = saveRef.current;
+      const options: Array<{ type: 'truck' } | { type: 'rider'; id: RiderId }> = [];
+      if (cur.unlockedSecretTruck) {
+        options.push({ type: 'truck' });
+      }
+      for (const id of cur.unlockedRiders) {
+        options.push({ type: 'rider', id });
+      }
+      if (options.length <= 1) return;
+      const curIdx = Math.max(
+        0,
+        options.findIndex((o) =>
+          cur.unlockedSecretTruck && cur.equipped.driveSecretTruck
+            ? o.type === 'truck'
+            : o.type === 'rider' && o.id === cur.equipped.rider,
+        ),
+      );
+      const nextOpt = options[(curIdx + dir + options.length) % options.length];
       soundEngine.playGarageClick();
       updateSave((prev) => ({
         ...prev,
-        equipped: { ...prev.equipped, rider: nextId },
+        equipped:
+          nextOpt.type === 'truck'
+            ? { ...prev.equipped, driveSecretTruck: true }
+            : { ...prev.equipped, rider: nextOpt.id, driveSecretTruck: false },
       }));
     },
     [updateSave],
@@ -275,6 +337,12 @@ export default function App() {
   // Global keyboard shortcuts (Enter/Space on Title, H to toggle dock, Esc to resume)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        introPhaseRef.current !== 'DONE' ||
+        performance.now() < introEndedAtRef.current
+      ) {
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -325,6 +393,9 @@ export default function App() {
   const activeBike = useMemo(
     () => getBike(save.equipped.bike),
     [save.equipped.bike],
+  );
+  const drivingSecretTruck = Boolean(
+    save.unlockedSecretTruck && save.equipped.driveSecretTruck,
   );
   const affordableCount = useMemo(() => countAffordableUpgrades(save), [save]);
   const quickSwitchRiders = useMemo(
@@ -416,6 +487,14 @@ export default function App() {
                 </div>
                 <button
                   type="button"
+                  onClick={() => setIntroPhase('PLAYING')}
+                  className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#ff7a29] px-3 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-[#d0d7e3] hover:text-[#f4efe6] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Film className="w-4 h-4 text-[#ff7a29] shrink-0" />
+                  <span>Watch Intro</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleToggleMute}
                   aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
                   className="bg-[#0e111a]/90 hover:bg-[#1a2030] border-2 border-[#2a3142] hover:border-[#8cff2e] p-2.5 transition-colors cursor-pointer"
@@ -442,32 +521,74 @@ export default function App() {
           {/* Left-Anchored Starter Switcher & Primary CTA */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="pointer-events-auto max-w-md space-y-3">
-              {/* Current Cryptid Preview Card */}
+              {/* Current Cryptid or Secret Monster Truck Preview Card */}
               <div className="bg-[#0e111a]/92 border-2 border-[#2b3346] p-3 flex items-center gap-3.5 shadow-xl">
-                <MonsterArtwork
-                  rider={activeRider}
-                  className="w-20 h-20 shrink-0 border-2 border-[#39435a]"
-                />
-                <div className="min-w-0">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#8cff2e]">
-                    Ready to Ride · {activeBike.name}
-                  </div>
-                  <div className="font-display text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
-                    {activeRider.name}
-                  </div>
-                  <div className="text-xs text-[#b8c1d1] truncate">
-                    Signature [Q]: {activeRider.signatureName}
-                  </div>
-                  <div className="text-[11px] text-[#8f99ad] truncate">
-                    Passive: {activeRider.passiveName}
-                  </div>
-                </div>
+                {drivingSecretTruck ? (
+                  <>
+                    <MonsterTruckArtwork className="w-24 h-20 shrink-0 border-2 border-[#ff7a29]" />
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-[#ffd166]">
+                        100% Completion Reward · Ready to Drive
+                      </div>
+                      <div className="font-display text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight truncate">
+                        {SECRET_MONSTER_TRUCK.name}
+                      </div>
+                      <div className="text-xs text-[#b8c1d1] truncate">
+                        Signature [Q]: {SECRET_MONSTER_TRUCK.signatureName}
+                      </div>
+                      <div className="text-[11px] text-[#ff9f54] truncate">
+                        Invincible · Shoves traffic &amp; obstacles aside
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <MonsterArtwork
+                      rider={activeRider}
+                      className="w-20 h-20 shrink-0 border-2 border-[#39435a]"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-[#8cff2e]">
+                        Ready to Ride · {activeBike.name}
+                      </div>
+                      <div className="font-display text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
+                        {activeRider.name}
+                      </div>
+                      <div className="text-xs text-[#b8c1d1] truncate">
+                        Signature [Q]: {activeRider.signatureName}
+                      </div>
+                      <div className="text-[11px] text-[#8f99ad] truncate">
+                        Passive: {activeRider.passiveName}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
-              {/* Quick Switcher for Unlocked Starters */}
+              {/* Quick Switcher for Unlocked Starters & Secret Monster Truck */}
               <div className="flex flex-wrap items-center gap-1.5">
+                {save.unlockedSecretTruck && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playGarageClick();
+                      updateSave((prev) => ({
+                        ...prev,
+                        equipped: { ...prev.equipped, driveSecretTruck: true },
+                      }));
+                    }}
+                    className={`px-2.5 py-1 text-xs font-display tracking-wider uppercase font-bold border-2 flex items-center gap-1 transition-colors cursor-pointer ${
+                      drivingSecretTruck
+                        ? 'bg-[#ff7a29] text-[#0b0e18] border-[#ffd166]'
+                        : 'bg-[#1a1410]/95 text-[#ffd166] border-[#ff7a29] hover:bg-[#2a1d12]'
+                    }`}
+                  >
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span>{SECRET_MONSTER_TRUCK.name}</span>
+                  </button>
+                )}
                 {quickSwitchRiders.map((r) => {
-                  const active = r.id === save.equipped.rider;
+                  const active = !drivingSecretTruck && r.id === save.equipped.rider;
                   return (
                     <button
                       key={r.id}
@@ -476,7 +597,11 @@ export default function App() {
                         soundEngine.playGarageClick();
                         updateSave((prev) => ({
                           ...prev,
-                          equipped: { ...prev.equipped, rider: r.id },
+                          equipped: {
+                            ...prev.equipped,
+                            rider: r.id,
+                            driveSecretTruck: false,
+                          },
                         }));
                       }}
                       className={`px-2.5 py-1 text-xs font-display tracking-wider uppercase font-bold border-2 transition-colors cursor-pointer ${
@@ -595,7 +720,7 @@ export default function App() {
                 Highway Paused
               </div>
               <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide text-[#f4efe6] mt-0.5">
-                {activeRider.name}
+                {drivingSecretTruck ? SECRET_MONSTER_TRUCK.name : activeRider.name}
               </h2>
               {hud && (
                 <div className="mt-1 font-mono text-xs text-[#9aa3b2] tabular-nums">
@@ -699,6 +824,67 @@ export default function App() {
           onPlayAgain={handleStartRun}
         />
       )}
+
+      {/* 100% ROSTER COMPLETION CELEBRATION BANNER (BIGFOOT'S MONSTER TRUCK) */}
+      {showTruckUnlockBanner && (
+        <div className="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,660px)] px-2">
+          <div className="pointer-events-auto bg-[#120e0b]/96 border-2 border-[#ffd166] shadow-[0_12px_40px_rgba(0,0,0,0.85)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3.5">
+            <MonsterTruckArtwork className="w-full sm:w-32 h-24 sm:h-20 shrink-0 border-2 border-[#ff7a29]" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#ffd166]">
+                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                <span>100% Completion Reward Unlocked</span>
+              </div>
+              <div className="mt-1 font-display text-xl sm:text-2xl font-extrabold tracking-wide uppercase text-[#f4efe6] leading-tight">
+                {SECRET_MONSTER_TRUCK.celebrationMessage}
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {screen !== 'PLAYING' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playGarageClick();
+                      updateSave((prev) => ({
+                        ...prev,
+                        equipped: { ...prev.equipped, driveSecretTruck: true },
+                      }));
+                      setShowTruckUnlockBanner(false);
+                    }}
+                    className="bg-[#ff7a29] hover:bg-[#ff944d] text-[#0c0e14] font-display text-sm font-extrabold tracking-wider uppercase px-3.5 py-1.5 transition-colors cursor-pointer"
+                  >
+                    Equip Truck
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTruckUnlockBanner(false)}
+                  className="bg-[#1b2030] hover:bg-[#262d42] border border-[#3a455e] text-[#f4efe6] font-mono text-xs uppercase px-3 py-1.5 transition-colors cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTruckUnlockBanner(false)}
+              aria-label="Dismiss Celebration"
+              className="hidden sm:flex self-start bg-[#1b2030] hover:bg-[#262d42] border border-[#343d54] text-[#f4efe6] p-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PRE-TITLE INTRO MOVIE OVERLAY */}
+      <IntroMovieOverlay
+        phase={introPhase}
+        onStartPlayback={() => setIntroPhase('PLAYING')}
+        onFinish={() => {
+          introEndedAtRef.current = performance.now() + 300;
+          setIntroPhase('DONE');
+        }}
+      />
     </div>
   );
 }

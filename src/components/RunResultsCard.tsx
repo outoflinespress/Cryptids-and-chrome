@@ -11,7 +11,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { getRider } from '../game/catalog';
+import { getRider, SECRET_MONSTER_TRUCK } from '../game/catalog';
 import type { getControllerGlyphs } from '../game/gamepad';
 import { BikeDef, PlayerSave, RiderDef, RunSummaryData } from '../game/types';
 import { MonsterArtwork } from './MonsterArtwork';
@@ -86,10 +86,15 @@ function drawResultsCardToCanvas(
   ctx.fillStyle = '#8cff2e';
   ctx.fillRect(76, 204, 520, 6);
 
+  const drivingSecretTruck = Boolean(
+    save.unlockedSecretTruck && save.equipped.driveSecretTruck,
+  );
   ctx.fillStyle = '#c9d0dc';
   ctx.font = '700 26px monospace';
   ctx.fillText(
-    `${activeRider.name.toUpperCase()} · ${activeBike.name.toUpperCase()}`,
+    drivingSecretTruck
+      ? `${SECRET_MONSTER_TRUCK.name} · ${SECRET_MONSTER_TRUCK.epithet.toUpperCase()}`
+      : `${activeRider.name.toUpperCase()} · ${activeBike.name.toUpperCase()}`,
     76,
     248,
   );
@@ -314,7 +319,9 @@ export function RunResultsCard({
               Run Results Card
             </h2>
             <div className="mt-1 font-mono text-[11px] uppercase text-[#9aa3b2]">
-              {activeRider.name} · {activeBike.name}
+              {save.unlockedSecretTruck && save.equipped.driveSecretTruck
+                ? `${SECRET_MONSTER_TRUCK.name} · ${SECRET_MONSTER_TRUCK.epithet}`
+                : `${activeRider.name} · ${activeBike.name}`}
             </div>
           </div>
           {summary.isNewRecord && (

@@ -51,16 +51,16 @@ const POOL_CARD_2 =
 function poolCrop(sheet: string, index0to23: number) {
   const col = index0to23 % 4;
   const row = Math.floor(index0to23 / 4);
-  const colXs = [52, 456, 860, 1264];
-  const rowYs = [285, 1142, 1998, 2855, 3712, 4568];
+  const colXs = [40, 444, 848, 1252];
+  const rowYs = [260, 1128, 1996, 2864, 3732, 4600];
   return {
     sheet,
     sheetW: 1672,
     sheetH: 5580,
     x: colXs[col],
     y: rowYs[row],
-    w: 356,
-    h: 695,
+    w: 380,
+    h: 760,
   };
 }
 
@@ -112,10 +112,10 @@ const FREE_PACK_RIDERS: RiderDef[] = [
       sheet: FREE_PACK_SHEET,
       sheetW: 1800,
       sheetH: 1580,
-      x: 928,
-      y: 205,
-      w: 826,
-      h: 400,
+      x: 915,
+      y: 199,
+      w: 845,
+      h: 442,
     },
     bonuses: { footArmorMult: 0.6, propDreadMult: 1.3, maxHpBonus: 1 },
   },
@@ -144,10 +144,10 @@ const FREE_PACK_RIDERS: RiderDef[] = [
       sheet: FREE_PACK_SHEET,
       sheetW: 1800,
       sheetH: 1580,
-      x: 46,
-      y: 205,
-      w: 826,
-      h: 430,
+      x: 40,
+      y: 199,
+      w: 845,
+      h: 442,
     },
     bonuses: { scareRadiusMult: 1.2, dreadMult: 1.12 },
   },
@@ -176,10 +176,10 @@ const FREE_PACK_RIDERS: RiderDef[] = [
       sheet: FREE_PACK_SHEET,
       sheetW: 1800,
       sheetH: 1580,
-      x: 928,
-      y: 820,
-      w: 826,
-      h: 472,
+      x: 932,
+      y: 810,
+      w: 810,
+      h: 540,
     },
     bonuses: { maxHpBonus: 2, propDreadMult: 1.35 },
   },
@@ -1579,6 +1579,35 @@ export const COSMETICS: CosmeticDef[] = [
   },
 ];
 
+// Secret 100% Completion Reward: Bigfoot's Monster Truck from the intro movie
+export const SECRET_MONSTER_TRUCK_ID = 'snitches_get_stitches' as const;
+
+export const SECRET_MONSTER_TRUCK = {
+  id: SECRET_MONSTER_TRUCK_ID,
+  name: 'SNITCHES GET STITCHES',
+  epithet: "Bigfoot's Monster Truck",
+  origin: '100% Completion Reward · Intro Movie Legend',
+  backstory:
+    "Bigfoot's own towering lifted monster truck straight out of the intro movie. Built on 66-inch mud tires with a chrome supercharger and twin exhaust stacks, it shoves traffic, barriers, and highway obstacles aside without ever taking a scratch.",
+  signatureName: 'Timberquake Crush',
+  signatureDesc:
+    'Slams the giant monster truck suspension into the asphalt, unleashing a seismic shockwave across every lane that blows roadside barrels and spins out motorists.',
+  signatureCooldown: 6.8,
+  signatureColor: '#FF7A29',
+  passiveName: 'Unbreakable Steel',
+  passiveDesc:
+    'Invincible chassis — Integrity never drops and it cannot be wrecked. Shoves traffic, barriers, and obstacles aside on impact.',
+  accentColor: '#FF7A29',
+  lockedHint: "Unlock every cryptid to earn Bigfoot's truck.",
+  celebrationMessage:
+    'ALL CRYPTIDS UNLOCKED — Bigfoot left you his truck. SNITCHES GET STITCHES.',
+} as const;
+
+export function hasUnlockedAllCryptids(unlockedRiders: string[]): boolean {
+  const owned = new Set(unlockedRiders);
+  return RIDERS.every((r) => owned.has(r.id));
+}
+
 // Exactly 3 flagship folklore cryptids playable from the start — 48 locked inside Captive Trucks!
 export const DEFAULT_SAVE: PlayerSave = {
   dread: 0,
@@ -1590,6 +1619,7 @@ export const DEFAULT_SAVE: PlayerSave = {
   runsCompleted: 0,
   unlockedRiders: ['bigfoot', 'mothman', 'banshee'],
   rescuedRiders: [],
+  unlockedSecretTruck: false,
   unlockedBikes: ['rusty_cruiser'],
   unlockedParts: [
     'exhaust_stock',
@@ -1608,6 +1638,7 @@ export const DEFAULT_SAVE: PlayerSave = {
   equipped: {
     rider: 'bigfoot',
     bike: 'rusty_cruiser',
+    driveSecretTruck: false,
     parts: {
       exhaust: 'exhaust_stock',
       wheels: 'wheels_spoked',
@@ -1664,17 +1695,21 @@ export function computeLoadoutStats(loadout: EquippedLoadout): ComputedStats {
     if (c) cosmeticBonusPct += c.dreadBonusPct;
   }
 
-  const topSpeed = (bike.topSpeed + speedBonus) * (rider.bonuses.speedMult ?? 1);
-  const turnRate = bike.turnRate + turnBonus;
-  const maxHp = bike.maxHp + (rider.bonuses.maxHpBonus ?? 0);
-  const scareRadiusMult = rider.bonuses.scareRadiusMult ?? 1;
-  const scareCooldownMult = rider.bonuses.scareCooldownMult ?? 1;
+  const isSecretTruck = Boolean(loadout.driveSecretTruck);
+  const baseTopSpeed = isSecretTruck ? Math.max(bike.topSpeed, 56) : bike.topSpeed;
+  const baseTurnRate = isSecretTruck ? Math.max(bike.turnRate, 15.2) : bike.turnRate;
+  const topSpeed = (baseTopSpeed + speedBonus) * (isSecretTruck ? 1.06 : (rider.bonuses.speedMult ?? 1));
+  const turnRate = baseTurnRate + turnBonus;
+  const maxHp = isSecretTruck ? 6 : bike.maxHp + (rider.bonuses.maxHpBonus ?? 0);
+  const scareRadiusMult = isSecretTruck ? 1.2 : (rider.bonuses.scareRadiusMult ?? 1);
+  const scareCooldownMult = isSecretTruck ? 0.92 : (rider.bonuses.scareCooldownMult ?? 1);
   const dreadMultiplier =
-    (rider.bonuses.dreadMult ?? 1) * (1 + partDreadBonus + cosmeticBonusPct / 100);
-  const propDreadMultiplier = rider.bonuses.propDreadMult ?? 1;
+    (isSecretTruck ? 1.25 : (rider.bonuses.dreadMult ?? 1)) *
+    (1 + partDreadBonus + cosmeticBonusPct / 100);
+  const propDreadMultiplier = isSecretTruck ? 1.35 : (rider.bonuses.propDreadMult ?? 1);
   const nitroDuration =
-    (3.6 + nitroDurationBonus) * (rider.bonuses.nitroDurationMult ?? 1);
-  const comboWindow = 5.2 + (rider.bonuses.comboTimeBonus ?? 0);
+    (3.6 + nitroDurationBonus) * (isSecretTruck ? 1.15 : (rider.bonuses.nitroDurationMult ?? 1));
+  const comboWindow = 5.2 + (isSecretTruck ? 1.5 : (rider.bonuses.comboTimeBonus ?? 0));
 
   return {
     topSpeed,
@@ -1683,7 +1718,7 @@ export function computeLoadoutStats(loadout: EquippedLoadout): ComputedStats {
     maxHp,
     scareRadiusBonus,
     scareRadiusMult,
-    scarePowerBonus: scarePowerBonus + (rider.bonuses.scarePowerBonus ?? 0),
+    scarePowerBonus: scarePowerBonus + (isSecretTruck ? 1 : (rider.bonuses.scarePowerBonus ?? 0)),
     scareCooldownMult,
     dreadMultiplier,
     propDreadMultiplier,
@@ -1691,8 +1726,8 @@ export function computeLoadoutStats(loadout: EquippedLoadout): ComputedStats {
     nitroSpeedBonus: 20 + nitroSpeedBonus,
     comboWindow,
     footDamageMult: 2.0 * (rider.bonuses.footArmorMult ?? 1.0),
-    immuneToFlash: Boolean(rider.bonuses.immuneToFlash),
-    darkSpeedBonus: rider.bonuses.darkSpeedBonus ?? 0,
+    immuneToFlash: isSecretTruck ? true : Boolean(rider.bonuses.immuneToFlash),
+    darkSpeedBonus: isSecretTruck ? 0.08 : (rider.bonuses.darkSpeedBonus ?? 0),
   };
 }
 
@@ -1723,13 +1758,17 @@ export function loadSave(): PlayerSave {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<PlayerSave>;
+    const unlockedRiders = Array.from(
+      new Set([...DEFAULT_SAVE.unlockedRiders, ...(parsed.unlockedRiders ?? [])]),
+    );
+    const unlockedSecretTruck =
+      Boolean(parsed.unlockedSecretTruck) || hasUnlockedAllCryptids(unlockedRiders);
     return {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
-      unlockedRiders: Array.from(
-        new Set([...DEFAULT_SAVE.unlockedRiders, ...(parsed.unlockedRiders ?? [])]),
-      ),
+      unlockedRiders,
       rescuedRiders: parsed.rescuedRiders ?? [],
+      unlockedSecretTruck,
       scareLevels: {
         ...DEFAULT_SAVE.scareLevels,
         ...(parsed.scareLevels ?? {}),
@@ -1737,6 +1776,7 @@ export function loadSave(): PlayerSave {
       equipped: {
         ...structuredClone(DEFAULT_SAVE.equipped),
         ...(parsed.equipped ?? {}),
+        driveSecretTruck: Boolean(parsed.equipped?.driveSecretTruck) && unlockedSecretTruck,
         parts: {
           ...DEFAULT_SAVE.equipped.parts,
           ...(parsed.equipped?.parts ?? {}),

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getBike, getRider } from '../catalog';
 import { getRider3DRenderTexture } from '../cutoutTextures';
 import { EquippedLoadout } from '../types';
+import { buildMonsterTruckRig } from './monsterTruckBuilder';
 import {
   BESPOKE_3D_RIDER_IDS,
   buildProceduralBikeChassis,
@@ -27,12 +28,17 @@ export interface BikeRig {
 
 /**
  * Builds the Hero Dark-Horror 3D Rear-Chase Monster + Motorcycle Rig.
+ * - When Bigfoot's secret 100% completion monster truck ("SNITCHES GET STITCHES") is equipped,
+ *   builds the towering lifted 3D monster truck rig directly.
  * - For the 7 flagship riders (Bigfoot, Mothman, Banshee, Pale Rider, Grim Reaper, Nessie, Krampus),
  *   uses their dedicated dead-straight rear-chase 3D renders exclusively (zero recycling!).
  * - For all other 44 monsters, constructs a bespoke composite 3D PBR motorcycle + individually sculpted
  *   monster character facing dead-straight forward down the highway with animated wings, tails, and gear!
  */
 export function buildMotorcycleRig(loadout: EquippedLoadout): BikeRig {
+  if (loadout.driveSecretTruck) {
+    return buildMonsterTruckRig(loadout);
+  }
   const bike = getBike(loadout.bike);
   const rider = getRider(loadout.rider);
 

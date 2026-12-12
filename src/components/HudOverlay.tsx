@@ -454,32 +454,36 @@ export function HudOverlay({
               <div className="flex items-center justify-between gap-2 sm:gap-3">
                 <span
                   className={`font-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase tabular-nums ${
-                    hud.damageFlash > 0.12 || hud.hp <= 1
-                      ? 'text-[#ff2a54]'
-                      : 'text-[#9aa3b2]'
+                    hud.drivingSecretTruck
+                      ? 'text-[#ffd166]'
+                      : hud.damageFlash > 0.12 || hud.hp <= 1
+                        ? 'text-[#ff2a54]'
+                        : 'text-[#9aa3b2]'
                   }`}
                 >
-                  HP {hud.hp}/{hud.maxHp}
+                  {hud.drivingSecretTruck ? 'INVINCIBLE' : `HP ${hud.hp}/${hud.maxHp}`}
                 </span>
                 <div className="flex items-center gap-1">
                   {Array.from({ length: hud.maxHp }).map((_, i) => (
                     <div
                       key={i}
                       className={`h-2.5 w-3.5 sm:w-5 border ${
-                        i < hud.hp
-                          ? hud.hp <= 1
-                            ? 'bg-[#ff2a54] border-[#ff8fa3]'
-                            : isOnFoot
-                              ? 'bg-[#ffd166] border-[#fff1b8]'
-                              : 'bg-[#ff5412] border-[#ffa07a]'
-                          : 'bg-[#1a1f2c] border-[#2e3547]'
+                        hud.drivingSecretTruck
+                          ? 'bg-[#ff7a29] border-[#ffd166]'
+                          : i < hud.hp
+                            ? hud.hp <= 1
+                              ? 'bg-[#ff2a54] border-[#ff8fa3]'
+                              : isOnFoot
+                                ? 'bg-[#ffd166] border-[#fff1b8]'
+                                : 'bg-[#ff5412] border-[#ffa07a]'
+                            : 'bg-[#1a1f2c] border-[#2e3547]'
                       }`}
                     />
                   ))}
                 </div>
               </div>
 
-              {hud.crashShieldActive && (
+              {hud.crashShieldActive && !hud.drivingSecretTruck && (
                 <div className="mt-1 flex items-center justify-between gap-1.5 bg-[#0c2336] border border-[#38bdf8] px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-[#7dd3fc]">
                   <span className="flex items-center gap-1">
                     <Shield className="w-3 h-3 text-[#38bdf8]" />
@@ -496,6 +500,8 @@ export function HudOverlay({
                     <Footprints className="w-3.5 h-3.5 text-[#ffd166] shrink-0" />
                   ) : isStolen ? (
                     <Car className="w-3.5 h-3.5 text-[#ff7a29] shrink-0" />
+                  ) : hud.drivingSecretTruck ? (
+                    <Truck className="w-3.5 h-3.5 text-[#ffd166] shrink-0" />
                   ) : (
                     <Bike className="w-3.5 h-3.5 text-[#8cff2e] shrink-0" />
                   )}
@@ -503,7 +509,7 @@ export function HudOverlay({
                     className={`truncate ${
                       isOnFoot
                         ? 'text-[#ffd166]'
-                        : isStolen
+                        : isStolen || hud.drivingSecretTruck
                           ? 'text-[#ff7a29]'
                           : 'text-[#e5e9f0]'
                     }`}
@@ -846,7 +852,8 @@ export function HudOverlay({
               const shieldCost = DREAD_SPEND_COSTS.crash_shield;
               const burstCost = DREAD_SPEND_COSTS.speed_burst;
               const cageCost = DREAD_SPEND_COSTS.cage_break;
-              const canBuyShield = !hud.crashShieldActive && hud.bankDread >= shieldCost;
+              const canBuyShield =
+                !hud.drivingSecretTruck && !hud.crashShieldActive && hud.bankDread >= shieldCost;
               const canBuyBurst = !hud.speedBurstActive && hud.bankDread >= burstCost;
               const hasCaptive = Boolean(hud.captiveTruck);
               const canBuyCage = hasCaptive && hud.bankDread >= cageCost;
@@ -866,23 +873,39 @@ export function HudOverlay({
                     type="button"
                     disabled={!canBuyShield}
                     onClick={() => onSpendDreadAction('crash_shield')}
-                    title={`Spend ${shieldCost} Dread for a 1-hit Crash Shield [Z]`}
+                    title={
+                      hud.drivingSecretTruck
+                        ? 'SNITCHES GET STITCHES is already invincible'
+                        : `Spend ${shieldCost} Dread for a 1-hit Crash Shield [Z]`
+                    }
                     className={`touch-manipulation px-2 py-1 border text-left flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] transition-colors ${
-                      hud.crashShieldActive
-                        ? 'bg-[#0c2336] border-[#38bdf8] text-[#7dd3fc] cursor-default'
-                        : canBuyShield
-                          ? 'bg-[#141a28] hover:bg-[#1b273c] active:bg-[#223552] border-[#38bdf8]/80 text-[#f4efe6] cursor-pointer'
-                          : 'bg-[#11141e] border-[#252b3a] text-[#647087] opacity-60 cursor-not-allowed'
+                      hud.drivingSecretTruck
+                        ? 'bg-[#2a1a0d] border-[#ff7a29] text-[#ffd166] cursor-default'
+                        : hud.crashShieldActive
+                          ? 'bg-[#0c2336] border-[#38bdf8] text-[#7dd3fc] cursor-default'
+                          : canBuyShield
+                            ? 'bg-[#141a28] hover:bg-[#1b273c] active:bg-[#223552] border-[#38bdf8]/80 text-[#f4efe6] cursor-pointer'
+                            : 'bg-[#11141e] border-[#252b3a] text-[#647087] opacity-60 cursor-not-allowed'
                     }`}
                   >
-                    <Shield className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                    <Shield
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        hud.drivingSecretTruck ? 'text-[#ffd166]' : 'text-[#38bdf8]'
+                      }`}
+                    />
                     <span className="font-bold uppercase tracking-wide">
-                      {hud.crashShieldActive ? 'Shield Armed' : 'Shield'}
+                      {hud.drivingSecretTruck
+                        ? 'Invincible'
+                        : hud.crashShieldActive
+                          ? 'Shield Armed'
+                          : 'Shield'}
                     </span>
-                    <span className="text-[9px] px-1 bg-[#0b0e16] border border-[#2d3548] text-[#9aa3b2] hidden md:inline">
-                      Z
-                    </span>
-                    {!hud.crashShieldActive && (
+                    {!hud.drivingSecretTruck && (
+                      <span className="text-[9px] px-1 bg-[#0b0e16] border border-[#2d3548] text-[#9aa3b2] hidden md:inline">
+                        Z
+                      </span>
+                    )}
+                    {!hud.drivingSecretTruck && !hud.crashShieldActive && (
                       <span
                         className={`font-bold tabular-nums ${
                           hud.bankDread >= shieldCost ? 'text-[#ff7a29]' : 'text-[#647087]'
